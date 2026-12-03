@@ -14,12 +14,12 @@ inštalovať Javu, FFmpeg ani balíky kodekov.
 
 | Nástroj | Čo robí |
 | --- | --- |
-| **Komprimovať** | Zmenší súbor. Vyberte **Vyššia kvalita**, **Vyvážené** (odporúčané), **Menší súbor** alebo **Cieľová veľkosť** v MB. Každá karta ukáže odhadovanú veľkosť a o koľko bude súbor menší ešte *predtým*, ako začnete. |
+| **Komprimovať** | Zmenší súbor. Vyberte **Vyššia kvalita**, **Vyvážené** (odporúčané), **Menší súbor** alebo **Cieľová veľkosť** v MB. Každá karta ukáže odhadovanú veľkosť a o koľko bude súbor menší ešte *predtým*, ako začnete. **Veľkosť pre…** vyplní bežný limit na odosielanie: Discord 20 MB, e-mail 15 MB, Messenger 25 MB alebo WhatsApp 64 MB. |
 | **Ukážka 5 s** | Zakóduje 5-sekundový úsek so zvolenými nastaveniami a prehrá ho vedľa originálu s posuvníkom na porovnanie. |
 | **Orezať video** | Ponechá iba vybranú časť. Potiahnite úchyty na časovej osi alebo zadajte časy. |
 | **Otočiť video** | Otočí video o 90°, 180° alebo 270°. Keď sa dá, je to okamžité a bez straty kvality (bez prekódovania). |
 | **Stlmiť video** | Odstráni zvuk. Obraz sa skopíruje, neprekóduje sa. |
-| **Extrahovať zvuk** | Uloží zvukovú stopu ako **M4A** alebo **MP3**. |
+| **Extrahovať zvuk** | Uloží zvukovú stopu ako **M4A** alebo **MP3**, ak chcete, aj hlasnejšie alebo tichšie. |
 | **Zmeniť formát** | **MP4**, **MOV**, **MKV** alebo **WEBM**. Ak to nový formát dovoľuje, stopy sa skopírujú bez straty. |
 | **Zmeniť rozlíšenie** | Napríklad 4K → 1080p alebo ľubovoľná iná veľkosť. |
 | **Zmeniť snímkovú frekvenciu** | Napríklad 60 → 30 snímok za sekundu. |
@@ -29,8 +29,8 @@ inštalovať Javu, FFmpeg ani balíky kodekov.
 ozubeného kolieska), svetlý a tmavý vzhľad podľa systému, presúvanie súborov
 myšou, „Otvoriť v aplikácii Shrink!“ zo správcu súborov a **Rozšírené
 nastavenia** pre kodek, dátový tok, kvalitu (CRF), rozlíšenie, snímkovú
-frekvenciu a zvuk. Tie nikdy *nemusíte* použiť: automatické nastavenia sa
-vyberú podľa samotného videa.
+frekvenciu, zvuk a hlasitosť. Tie nikdy *nemusíte* použiť: automatické
+nastavenia sa vyberú podľa samotného videa.
 
 | | |
 | --- | --- |
@@ -141,7 +141,22 @@ kodér prejde video dvakrát, aby veľkosť presne trafil; s hardvérovým kodé
 si Shrink! namiesto toho nechá o niečo väčšiu rezervu. Ak kodér (zvyčajne
 hardvérový) aj tak prekročí odhad o viac ako 15 %, Shrink! video automaticky
 zakóduje ešte raz s prísnejšími nastaveniami (na Androide s konštantným
-dátovým tokom) a ponechá menší súbor.
+dátovým tokom) a ponechá menší súbor. Na Androide **Cieľová veľkosť** použije
+konštantný dátový tok hneď od začiatku, ak ho hardvérový kodér telefónu
+ponúka, takže druhý pokus zvyčajne netreba. Telefóny s čipom MediaTek
+ponechajú premenlivý dátový tok, pretože niektoré ich kodéry vraj
+s konštantným nepracujú dobre.
+
+**Veľkosť pre…** ponúka limity pre bezplatné účty platné v decembri 2026.
+E-mail používa 15 MB: Gmail prijme 25 MB a Outlook 20 MB a pri odoslaní
+e-mailom sa súbor zväčší asi o tretinu. WhatsApp prijme 64 MB pri videách
+odoslaných ako médiá na pomalšom pripojení (na rýchlom 100 MB). Služby svoje
+limity občas menia; vždy môžete zadať ľubovoľnú veľkosť.
+
+**Hlasitosť** (v Rozšírených nastaveniach a v Extrahovaní zvuku) je od 0 do
+200 %. Keď sa zvuk zosilní, obmedzovač udrží špičky na −1 dB namiesto toho,
+aby ich orezal, takže hlasné miesta nepraskajú. Zmena hlasitosti znamená, že
+sa zvuk prekóduje, aj keď by sa inak len skopíroval.
 
 ## Zostavenie zo zdrojového kódu
 

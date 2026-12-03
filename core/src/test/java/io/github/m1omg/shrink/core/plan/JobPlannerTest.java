@@ -241,4 +241,65 @@ class JobPlannerTest {
         Job trim = planner.trim(src, new TimeRange(1, 5), false).job();
         assertEquals(null, JobPlanner.correctedForSize(trim, trim.estimatedBytes() * 3 + 1_000_000));
     }
+
+    @Test
+    void volumeChangeReencodesCopiedAudio() {
+        MediaInfo src = TestMedia.example720p();
+        Plan convert = planner.convert(src, Container.MKV);
+        assertTrue(convert.job().audio().isCopy(), "precondition: audio is copied");
+
+        Plan louder = JobPlanner.withAudioVolume(convert, 1.5);
+        assertEquals(1.5, louder.job().audioVolume(), 1e-9);
+        assertTrue(louder.job().changesVolume());
+        assertTrue(louder.job().audio().isEncode(), "the sound has to be re-encoded to change it");
+        assertTrue(louder.job().estimatedBytes() > 0);
+        assertTrue(louder.job().video().isCopy(), "the picture is still copied");
+
+        // Out-of-range values are clamped; 100 % leaves the plan as it was.
+        assertEquals(Job.MAX_AUDIO_VOLUME, JobPlanner.withAudioVolume(convert, 5).job().audioVolume(), 1e-9);
+        assertEquals(0.0, JobPlanner.withAudioVolume(convert, -1).job().audioVolume(), 1e-9);
+        assertTrue(JobPlanner.withAudioVolume(convert, 1.0) == convert);
+        assertEquals(1.0, JobPlanner.withAudioVolume(louder, 1.0).job().audioVolume(), 1e-9);
+
+        // Encoded audio stays encoded with the same settings; only the volume changes.
+        Plan balanced = planner.compress(src, CompressionRequest.of(CompressionPreset.BALANCED));
+        Plan quieter = JobPlanner.withAudioVolume(balanced, 0.5);
+        assertEquals(0.5, quieter.job().audioVolume(), 1e-9);
+        if (balanced.job().audio().isEncode()) {
+            assertEquals(balanced.job().audio().bitrate(), quieter.job().audio().bitrate());
+        }
+
+        // Volume survives the 5-second preview excerpt.
+        assertEquals(0.5, JobPlanner.preview(quieter.job(), 1, 5).audioVolume(), 1e-9);
+    }
+
+    @Test
+    void extractedAudioCanBeMadeLouder() {
+        MediaInfo src = TestMedia.example720p();
+        Plan m4a = planner.extractAudio(src, AudioFileFormat.M4A, 0, true, 0);
+        Plan louder = JobPlanner.withAudioVolume(m4a, 2.0);
+        assertTrue(louder.job().audio().isEncode());
+        assertEquals(AudioCodec.AAC, louder.job().audio().codec());
+        assertEquals(2.0, louder.job().audioVolume(), 1e-9);
+    }
+
+    @Test
+    void onlyTargetSizeAsksForAStrictBitrate() {
+        MediaInfo src = TestMedia.example720p();
+        for (CompressionPreset preset : CompressionPreset.values()) {
+            CompressionRequest req = preset == CompressionPreset.TARGET_SIZE
+                    ? CompressionRequest.targetSize(src.sizeBytes() / 3) : CompressionRequest.of(preset);
+            assertEquals(preset == CompressionPreset.TARGET_SIZE, planner.compress(src, req).job().strictSize(),
+                    preset.name());
+        }
+    }
+
+    @Test
+    void sizeLimitsAreWholeMegabytes() {
+        for (SizeLimit limit : SizeLimit.values()) {
+            assertEquals(limit.megabytes() * 1_000_000L, limit.bytes());
+            assertTrue(limit.megabytes() >= 10 && limit.megabytes() <= 100, limit.name());
+            assertTrue(limit.titleKey().startsWith("sizeLimit."));
+        }
+    }
 }

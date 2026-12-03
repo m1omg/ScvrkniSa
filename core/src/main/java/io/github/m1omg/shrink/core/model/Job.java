@@ -10,6 +10,9 @@ package io.github.m1omg.shrink.core.model;
  * Media3 Transformer settings on Android).
  */
 public final class Job {
+
+    /** The loudest setting: twice as loud as the original. */
+    public static final double MAX_AUDIO_VOLUME = 2.0;
     private final JobKind kind;
     private final MediaInfo source;
     private final String output;
@@ -30,6 +33,8 @@ public final class Job {
     private final boolean keepAllAudio;
     private final boolean keepSubtitles;
     private final long estimatedBytes;
+    private final double audioVolume;
+    private final boolean strictSize;
 
     private Job(Builder b) {
         this.kind = b.kind;
@@ -52,6 +57,8 @@ public final class Job {
         this.keepAllAudio = b.keepAllAudio;
         this.keepSubtitles = b.keepSubtitles;
         this.estimatedBytes = b.estimatedBytes;
+        this.audioVolume = b.audioVolume;
+        this.strictSize = b.strictSize;
     }
 
     public static Builder builder(JobKind kind, MediaInfo source) {
@@ -79,6 +86,8 @@ public final class Job {
         b.keepAllAudio = keepAllAudio;
         b.keepSubtitles = keepSubtitles;
         b.estimatedBytes = estimatedBytes;
+        b.audioVolume = audioVolume;
+        b.strictSize = strictSize;
         return b;
     }
 
@@ -194,6 +203,24 @@ public final class Job {
         return estimatedBytes;
     }
 
+    /** Loudness of the sound: 1 leaves it as it is, 0.5 is half as loud, 2 twice as loud. */
+    public double audioVolume() {
+        return audioVolume;
+    }
+
+    /** Whether the sound is made louder or quieter. */
+    public boolean changesVolume() {
+        return Math.abs(audioVolume - 1.0) > 0.005;
+    }
+
+    /**
+     * Whether the person asked for a size limit (Target size), so the encoder should
+     * keep to the bitrate strictly rather than favour quality.
+     */
+    public boolean strictSize() {
+        return strictSize;
+    }
+
     /** Length of the output in seconds. */
     public double outputDuration() {
         return trim != null ? trim.duration() : source.durationSeconds();
@@ -204,7 +231,8 @@ public final class Job {
         return "Job{" + kind + ", video=" + video + ", audio=" + audio + ", container=" + container
                 + ", audioFormat=" + audioFormat + ", trim=" + trim + ", rotation=" + rotation
                 + (rotationByMetadata ? "(metadata)" : "") + ", size=" + outputWidth + "x" + outputHeight
-                + ", fps=" + outputFrameRate + ", est=" + estimatedBytes + "}";
+                + ", fps=" + outputFrameRate + (changesVolume() ? ", volume=" + audioVolume : "")
+                + (strictSize ? ", strict" : "") + ", est=" + estimatedBytes + "}";
     }
 
     /** Builder for {@link Job}. */
@@ -229,6 +257,8 @@ public final class Job {
         private boolean keepAllAudio;
         private boolean keepSubtitles;
         private long estimatedBytes;
+        private double audioVolume = 1.0;
+        private boolean strictSize;
 
         private Builder(JobKind kind, MediaInfo source) {
             if (kind == null || source == null) {
@@ -259,6 +289,12 @@ public final class Job {
         public Builder keepAllAudio(boolean v) { keepAllAudio = v; return this; }
         public Builder keepSubtitles(boolean v) { keepSubtitles = v; return this; }
         public Builder estimatedBytes(long v) { estimatedBytes = v; return this; }
+        /** 0 (silent) to {@code MAX_AUDIO_VOLUME}; 1 leaves the sound unchanged. */
+        public Builder audioVolume(double v) {
+            audioVolume = Double.isNaN(v) ? 1.0 : Math.max(0.0, Math.min(MAX_AUDIO_VOLUME, v));
+            return this;
+        }
+        public Builder strictSize(boolean v) { strictSize = v; return this; }
 
         public Job build() {
             if (audioFormat == null && container == null) {

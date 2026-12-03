@@ -19,11 +19,15 @@ import androidx.core.content.ContextCompat;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
+import com.google.android.material.slider.Slider;
 
 import io.github.m1omg.shrink.android.R;
+import io.github.m1omg.shrink.core.i18n.I18n;
+import io.github.m1omg.shrink.core.model.Job;
 
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.DoubleConsumer;
 import java.util.function.Function;
 
 /** Small builders for the glass-styled views, so screens stay short and consistent. */
@@ -232,6 +236,59 @@ public final class Ui {
             group.addView(chip);
         }
         return group;
+    }
+
+    /** Chips that do something when tapped (they do not stay selected). */
+    public static <T> ChipGroup actionChips(Context c, List<T> values, Function<T, String> label,
+                                            Consumer<T> onTap) {
+        ChipGroup group = new ChipGroup(c);
+        for (T value : values) {
+            Chip chip = new Chip(c);
+            chip.setText(label.apply(value));
+            chip.setCheckable(false);
+            chip.setEllipsize(TextUtils.TruncateAt.END);
+            chip.setOnClickListener(v -> onTap.accept(value));
+            group.addView(chip);
+        }
+        return group;
+    }
+
+    /** Tag of the {@link Slider} inside {@link #volumeSlider}. */
+    public static final String VOLUME_SLIDER = "volume";
+
+    /**
+     * "Volume" with its value, a hint, and a slider from 0 to 200 % in steps of 5 %.
+     * {@code onChange} gets the new volume (1.0 = unchanged) while the slider moves.
+     */
+    public static LinearLayout volumeSlider(Context c, double initial, DoubleConsumer onChange) {
+        LinearLayout box = new LinearLayout(c);
+        box.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout header = new LinearLayout(c);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(heading(c, I18n.tr("advanced.volume")),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        float start = Math.round(initial * 20) * 5f;
+        TextView value = text(c, I18n.fmt().percent(start), 15, true, R.color.text_primary);
+        header.addView(value);
+        box.addView(header);
+        box.addView(secondary(c, I18n.tr("advanced.volume.hint")), matchWrap(c, 2));
+        Slider slider = new Slider(c);
+        slider.setTag(VOLUME_SLIDER);
+        slider.setValueFrom(0f);
+        slider.setValueTo((float) (Job.MAX_AUDIO_VOLUME * 100));
+        slider.setStepSize(5f);
+        slider.setValue(start);
+        slider.setLabelFormatter(v -> I18n.fmt().percent(v));
+        slider.setContentDescription(I18n.tr("advanced.volume"));
+        slider.addOnChangeListener((s, v, fromUser) -> {
+            value.setText(I18n.fmt().percent(v));
+            if (fromUser) {
+                onChange.accept(v / 100.0);
+            }
+        });
+        box.addView(slider, matchWrap(c, 2));
+        return box;
     }
 
     /** A glass card with a heading and content below. */

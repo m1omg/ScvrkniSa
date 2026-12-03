@@ -222,7 +222,8 @@ public final class JobPlanner {
                 .audio(audio)
                 .toneMapHdr(toneMap)
                 .keepSubtitles(keepSubs)
-                .keepMetadata(defaults.keepMetadata());
+                .keepMetadata(defaults.keepMetadata())
+                .strictSize(req.preset() == CompressionPreset.TARGET_SIZE);
         Job job = withEstimate(b);
         if (feasible && job.estimatedBytes() >= src.sizeBytes() && trim == null) {
             warnings.add(PlanWarning.NOT_SMALLER);
@@ -519,6 +520,36 @@ public final class JobPlanner {
                 .keepSubtitles(keepSubtitles(src, container, warnings))
                 .keepMetadata(defaults.keepMetadata());
         return new Plan(withEstimate(b), warnings, true, 0);
+    }
+
+    /**
+     * The same plan with the sound made louder or quieter ({@code volume} 1 leaves it as
+     * it is). Changing the loudness means re-encoding the sound, so audio that would have
+     * been copied is encoded instead, with the usual codec for the output at a bitrate
+     * like the original's. Plans without sound are returned unchanged.
+     */
+    public static Plan withAudioVolume(Plan plan, double volume) {
+        Job job = plan.job();
+        double v = Double.isNaN(volume) ? 1.0 : Math.max(0.0, Math.min(Job.MAX_AUDIO_VOLUME, volume));
+        if (job.audio().isNone() || !job.source().hasAudio()) {
+            return plan;
+        }
+        if (Math.abs(v - 1.0) <= 0.005) {
+            return job.changesVolume()
+                    ? new Plan(job.toBuilder().audioVolume(1.0).build(), plan.warnings(), plan.feasible(),
+                            plan.minimumBytes())
+                    : plan;
+        }
+        Job.Builder b = job.toBuilder().audioVolume(v);
+        if (job.audio().isCopy()) {
+            AudioCodec codec = job.isAudioOnly() ? job.audioFormat().codec() : job.container().defaultAudioCodec();
+            List<AudioStream> streams = job.source().audioStreams();
+            AudioStream a = streams.get(Math.min(Math.max(job.audioStreamIndex(), 0), streams.size() - 1));
+            long bitrate = roundAudioBitrate(Math.max(MIN_AUDIO_BITRATE * 2.0,
+                    Math.min(a.bitrateOrGuess(), 320_000)) * codec.efficiency());
+            b.audio(AudioOutput.encode(codec, Math.max(bitrate, MIN_AUDIO_BITRATE), 0));
+        }
+        return new Plan(withEstimate(b), plan.warnings(), plan.feasible(), plan.minimumBytes());
     }
 
     /** How far above its estimate a compressed file may land before a corrected pass is made. */

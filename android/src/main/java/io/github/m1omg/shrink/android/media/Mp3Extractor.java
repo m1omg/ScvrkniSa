@@ -7,6 +7,8 @@ import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.net.Uri;
 
+import io.github.m1omg.shrink.core.audio.VolumeLimiter;
+
 import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -35,8 +37,9 @@ public final class Mp3Extractor {
     /**
      * @param audioTrack index of the audio track among the file's audio tracks (0 = first)
      * @param kbps       MP3 bitrate
+     * @param volume     1.0 keeps the loudness; louder sound is limited at -1 dB
      */
-    public static void extract(Context context, Uri input, int audioTrack, int kbps, File output,
+    public static void extract(Context context, Uri input, int audioTrack, int kbps, double volume, File output,
                                Progress progress, AtomicBoolean cancelled) throws IOException {
         MediaExtractor extractor = new MediaExtractor();
         MediaCodec decoder = null;
@@ -69,6 +72,7 @@ public final class Mp3Extractor {
             int channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
             int pcmEncoding = AudioFormat.ENCODING_PCM_16BIT;
             Mp3Encoder encoder = null;
+            VolumeLimiter limiter = null;
             short[] stereo = new short[0];
             byte[] mp3 = new byte[Mp3Encoder.outputSize(8192)];
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
@@ -107,14 +111,17 @@ public final class Mp3Extractor {
                     if (pcm != null && info.size > 0) {
                         if (encoder == null) {
                             encoder = new Mp3Encoder(mp3SampleRate(sampleRate), Math.min(channels, 2), kbps);
+                            if (VolumeLimiter.changes(volume)) {
+                                limiter = new VolumeLimiter(volume, sampleRate);
+                            }
                         }
                         pcm.position(info.offset);
                         pcm.limit(info.offset + info.size);
-                        int frames = toStereo(pcm, channels, pcmEncoding, stereo);
+                        int frames = toStereo(pcm, channels, pcmEncoding, stereo, limiter);
                         if (frames * 2 > stereo.length) {
                             stereo = new short[frames * 2];
                             pcm.position(info.offset);
-                            frames = toStereo(pcm, channels, pcmEncoding, stereo);
+                            frames = toStereo(pcm, channels, pcmEncoding, stereo, limiter);
                         }
                         if (mp3.length < Mp3Encoder.outputSize(frames)) {
                             mp3 = new byte[Mp3Encoder.outputSize(frames)];
@@ -160,10 +167,11 @@ public final class Mp3Extractor {
     /**
      * Converts decoded PCM (16-bit or float, any channel count) to interleaved
      * 16-bit stereo or mono. Surround sound is mixed down so dialogue in the
-     * centre channel is kept. Returns the number of frames, or the number needed
-     * if {@code out} is too small.
+     * centre channel is kept. The volume is changed with {@code limiter} (may be
+     * {@code null}). Returns the number of frames, or the number needed if
+     * {@code out} is too small (then nothing is converted).
      */
-    static int toStereo(ByteBuffer pcm, int channels, int encoding, short[] out) {
+    static int toStereo(ByteBuffer pcm, int channels, int encoding, short[] out, VolumeLimiter limiter) {
         ByteBuffer b = pcm.slice().order(ByteOrder.nativeOrder());
         boolean isFloat = encoding == AudioFormat.ENCODING_PCM_FLOAT;
         int bytesPerSample = isFloat ? 4 : 2;
@@ -173,24 +181,28 @@ public final class Mp3Extractor {
             return frames;
         }
         float[] s = new float[Math.max(6, channels)];
+        float[] o = new float[2];
         for (int i = 0; i < frames; i++) {
             for (int c = 0; c < channels; c++) {
                 s[c] = isFloat ? b.getFloat() : b.getShort() / 32768f;
             }
             if (channels <= 2) {
-                out[i * outChannels] = clip(s[0]);
-                if (outChannels == 2) {
-                    out[i * 2 + 1] = clip(s[1]);
-                }
+                o[0] = s[0];
+                o[1] = outChannels == 2 ? s[1] : 0;
             } else {
                 // FL, FR, FC, LFE, BL, BR (Android channel order)
-                float center = channels > 2 ? s[2] : 0;
+                float center = s[2];
                 float backL = channels > 4 ? s[4] : 0;
                 float backR = channels > 5 ? s[5] : 0;
-                float l = (s[0] + 0.707f * center + 0.707f * backL) * 0.5f;
-                float r = (s[1] + 0.707f * center + 0.707f * backR) * 0.5f;
-                out[i * 2] = clip(l);
-                out[i * 2 + 1] = clip(r);
+                o[0] = (s[0] + 0.707f * center + 0.707f * backL) * 0.5f;
+                o[1] = (s[1] + 0.707f * center + 0.707f * backR) * 0.5f;
+            }
+            if (limiter != null) {
+                limiter.apply(o, outChannels);
+            }
+            out[i * outChannels] = clip(o[0]);
+            if (outChannels == 2) {
+                out[i * 2 + 1] = clip(o[1]);
             }
         }
         return frames;

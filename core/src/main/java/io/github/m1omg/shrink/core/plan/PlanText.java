@@ -64,6 +64,9 @@ public final class PlanText {
         } else {
             parts.add(a.codec().displayName() + " " + f.bitrate(a.bitrate()));
         }
+        if (job.changesVolume() && job.source().hasAudio() && !a.isNone()) {
+            parts.add(I18n.tr("summary.volume", f.percent(Math.round(job.audioVolume() * 100))));
+        }
         if (job.container() != null) {
             parts.add(job.container().displayName());
         } else if (job.audioFormat() != null) {

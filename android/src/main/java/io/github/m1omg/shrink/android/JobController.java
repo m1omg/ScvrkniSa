@@ -54,6 +54,8 @@ public final class JobController {
     private String outputName;
     /** The first result while a corrected second pass runs, else null. */
     private File firstPass;
+    /** Whether the first pass already used a constant bitrate (CBR). */
+    private boolean firstPassConstant;
     private boolean correcting;
     private Uri resultUri;
     private String resultName;
@@ -140,7 +142,8 @@ public final class JobController {
         state = State.RUNNING;
         fire();
         ProcessingService.start(app);
-        runPass(job, workFile, false);
+        firstPassConstant = Media3Runner.constantBitrateFirst(job);
+        runPass(job, workFile, firstPassConstant);
     }
 
     private void runPass(Job passJob, File out, boolean constantBitrate) {
@@ -179,12 +182,14 @@ public final class JobController {
             if (corrected != null) {
                 // The encoder overshot the estimate. Encoders keep to a constant bitrate
                 // (CBR) much more strictly than to the default variable one, so the second
-                // try uses CBR at the planned bitrate when the phone offers it, and
-                // otherwise a proportionally lower variable bitrate.
+                // try uses CBR at the planned bitrate where that is advisable (a hardware
+                // encoder offers it, no MediaTek chip), and otherwise a proportionally
+                // lower variable bitrate. If the first try already used CBR and still came
+                // out too big, the second one uses CBR at the lower bitrate.
                 Job adapted = Media3Runner.adapt(job);
-                boolean cbr = adapted.video().isEncode()
-                        && EncoderSupport.supportsConstantBitrate(EncoderSupport.mimeOf(adapted.video().codec()));
-                Job second = cbr ? job : corrected;
+                boolean cbr = firstPassConstant || (adapted.video().isEncode()
+                        && EncoderSupport.constantBitrateAdvisable(EncoderSupport.mimeOf(adapted.video().codec())));
+                Job second = cbr && !firstPassConstant ? job : corrected;
                 Log.i(TAG, "Result " + output.length() + " B is far above the estimate of "
                         + job.estimatedBytes() + " B; second pass at " + second.video().bitrate() + " bit/s"
                         + (cbr ? " (constant)" : ""));

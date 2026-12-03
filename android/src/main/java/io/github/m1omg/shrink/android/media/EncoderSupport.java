@@ -2,6 +2,7 @@ package io.github.m1omg.shrink.android.media;
 
 import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
+import android.os.Build;
 
 import androidx.media3.common.MimeTypes;
 
@@ -15,7 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
-/** Which codecs this phone can encode (hardware or software MediaCodec encoders). */
+/** Which codecs this phone can encode (hardware or software MediaCodec encoders), and how. */
 public final class EncoderSupport {
 
     private static Set<String> encoderTypes;
@@ -40,12 +41,21 @@ public final class EncoderSupport {
     }
 
     /**
-     * Whether an encoder for {@code mime} offers constant bitrate (CBR). Encoders keep
-     * to a constant bitrate much more strictly than to the default variable one.
+     * Whether to ask for a constant bitrate (CBR) when encoding {@code mime}.
+     * Encoders keep to a constant bitrate much more strictly than to the default
+     * variable one, which matters when a size is promised. Asked only when a
+     * hardware encoder offers it (a software encoder would be slow), and not on
+     * phones with a MediaTek chip: some of their encoders are reported to handle
+     * it badly, so Shrink! keeps the variable bitrate there to be safe.
      */
-    public static boolean supportsConstantBitrate(String mime) {
+    public static boolean constantBitrateAdvisable(String mime) {
+        return !isMediaTek() && hardwareConstantBitrate(mime);
+    }
+
+    /** Whether a hardware encoder for {@code mime} (not a MediaTek one) offers constant bitrate. */
+    static boolean hardwareConstantBitrate(String mime) {
         for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
-            if (!info.isEncoder()) {
+            if (!info.isEncoder() || info.isSoftwareOnly() || isMediaTekCodec(info.getName())) {
                 continue;
             }
             for (String type : info.getSupportedTypes()) {
@@ -64,6 +74,44 @@ public final class EncoderSupport {
             }
         }
         return false;
+    }
+
+    private static Boolean mediaTek;
+
+    /** Whether this phone is built on a MediaTek chip. */
+    public static synchronized boolean isMediaTek() {
+        if (mediaTek == null) {
+            boolean found = false;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                found = isMediaTekName(Build.SOC_MANUFACTURER) || isMediaTekName(Build.SOC_MODEL);
+            }
+            found = found || isMediaTekName(Build.HARDWARE) || isMediaTekName(Build.BOARD);
+            if (!found) {
+                for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+                    if (info.isEncoder() && isMediaTekCodec(info.getName())) {
+                        found = true;
+                        break;
+                    }
+                }
+            }
+            mediaTek = found;
+        }
+        return mediaTek;
+    }
+
+    /** "MediaTek", "mt6789", "MT6877V/ZA"... */
+    static boolean isMediaTekName(String name) {
+        if (name == null) {
+            return false;
+        }
+        String n = name.toLowerCase(Locale.ROOT);
+        return n.contains("mediatek") || n.matches("mt\\d{4}.*");
+    }
+
+    /** MediaTek's own codecs are named c2.mtk.* or OMX.MTK.*. */
+    static boolean isMediaTekCodec(String codecName) {
+        String n = codecName == null ? "" : codecName.toLowerCase(Locale.ROOT);
+        return n.startsWith("c2.mtk.") || n.startsWith("omx.mtk.");
     }
 
     public static String mimeOf(VideoCodec codec) {

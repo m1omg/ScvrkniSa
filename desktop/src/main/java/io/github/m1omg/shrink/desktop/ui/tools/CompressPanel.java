@@ -17,6 +17,7 @@ import io.github.m1omg.shrink.core.plan.JobPlanner;
 import io.github.m1omg.shrink.core.plan.Plan;
 import io.github.m1omg.shrink.core.plan.PlanText;
 import io.github.m1omg.shrink.core.plan.QualityModel;
+import io.github.m1omg.shrink.core.plan.SizeLimit;
 import io.github.m1omg.shrink.desktop.AppContext;
 import io.github.m1omg.shrink.desktop.engine.Engine;
 import io.github.m1omg.shrink.desktop.ui.components.Banner;
@@ -26,6 +27,7 @@ import io.github.m1omg.shrink.desktop.ui.components.RoundedPanel;
 import io.github.m1omg.shrink.desktop.ui.components.SelectableCard;
 import io.github.m1omg.shrink.desktop.ui.components.StackLayout;
 import io.github.m1omg.shrink.desktop.ui.components.Ui;
+import io.github.m1omg.shrink.desktop.ui.components.VolumeSlider;
 import io.github.m1omg.shrink.desktop.ui.components.WrapLabel;
 import io.github.m1omg.shrink.desktop.ui.theme.Theme;
 
@@ -35,7 +37,9 @@ import javax.swing.JCheckBox;
 import javax.swing.JComponent;
 import javax.swing.JFormattedTextField;
 import javax.swing.JLabel;
+import javax.swing.JMenuItem;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.JSlider;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
@@ -77,6 +81,7 @@ public final class CompressPanel extends ToolPanel {
     private AudioChoice audio;
     private Long audioBitrate;
     private Boolean hardware;
+    private double volume = 1.0;
 
     private Combo<VideoCodec> codecBox;
     private Combo<Container> containerBox;
@@ -92,6 +97,7 @@ public final class CompressPanel extends ToolPanel {
     private Combo<AudioChoice> audioBox;
     private Combo<Long> audioBitrateBox;
     private JCheckBox hardwareBox;
+    private VolumeSlider volumeSlider;
 
     public CompressPanel(AppContext app, ToolHost host) {
         super(app, host, Tool.COMPRESS);
@@ -178,6 +184,7 @@ public final class CompressPanel extends ToolPanel {
         audio = null;
         audioBitrate = null;
         hardware = null;
+        volume = 1.0;
     }
 
     private void setAdvancedOpen(boolean open) {
@@ -216,7 +223,7 @@ public final class CompressPanel extends ToolPanel {
         JobPlanner planner = app.planner();
         List<Plan> list = new ArrayList<>();
         for (CompressionPreset preset : CompressionPreset.values()) {
-            list.add(planner.compress(source, request(preset)));
+            list.add(JobPlanner.withAudioVolume(planner.compress(source, request(preset)), volume));
         }
         plans = list;
         for (CompressionPreset preset : CompressionPreset.values()) {
@@ -229,7 +236,7 @@ public final class CompressPanel extends ToolPanel {
             warning.setKind(current.feasible() ? Banner.Kind.WARNING : Banner.Kind.ERROR);
             warning.setText(warnings);
         }
-        boolean custom = request(selected).isCustomized();
+        boolean custom = request(selected).isCustomized() || Math.abs(volume - 1.0) > 0.005;
         summaryTitle.setText(I18n.tr(custom ? "compress.customized" : "compress.auto.title"));
         summary.setText(PlanText.summary(current.job()));
         syncAdvanced(current.job());
@@ -311,6 +318,7 @@ public final class CompressPanel extends ToolPanel {
                 row.add(unit);
                 row.setToolTipText(I18n.tr("compress.targetSize.hint"));
                 add(row);
+                add(Ui.row(0, sizeLimitsButton()));
                 size.putClientProperty("FlatLaf.styleClass", "small");
                 size.setForeground(Theme.secondaryText());
             } else {
@@ -326,6 +334,31 @@ public final class CompressPanel extends ToolPanel {
             forwardClicks(title);
             forwardClicks(size);
             forwardClicks(reduction);
+        }
+
+        /** "Size for…": fills in the upload limit of a common app or service. */
+        private JButton sizeLimitsButton() {
+            JButton button = new JButton(I18n.tr("compress.targetSize.presets"), Theme.icon("chevron_down", 12));
+            button.setHorizontalTextPosition(JButton.LEADING);
+            button.putClientProperty("JButton.buttonType", "borderless");
+            button.putClientProperty("FlatLaf.styleClass", "small");
+            button.setToolTipText(I18n.tr("compress.targetSize.presets.hint"));
+            button.addActionListener(e -> {
+                JPopupMenu menu = new JPopupMenu();
+                for (SizeLimit limit : SizeLimit.values()) {
+                    JMenuItem item = new JMenuItem(I18n.tr("compress.targetSize.presetItem",
+                            I18n.tr(limit.titleKey()), I18n.fmt().megabytes(limit.bytes())));
+                    item.addActionListener(ev -> {
+                        spinner.setValue((double) limit.megabytes());
+                        if (!isSelected()) {
+                            select();
+                        }
+                    });
+                    menu.add(item);
+                }
+                menu.show(button, 0, button.getHeight());
+            });
+            return button;
         }
 
         void show(Plan plan) {
@@ -399,6 +432,7 @@ public final class CompressPanel extends ToolPanel {
                 : I18n.fmt().bitrate(r));
         hardwareBox = new JCheckBox(I18n.tr("advanced.hardware"));
         hardwareBox.setToolTipText(I18n.tr("advanced.hardware.hint"));
+        volumeSlider = new VolumeSlider();
 
         JPanel grid = Ui.clear(new ResponsiveGrid(230, 14, 2, 1));
         grid.add(Ui.field(I18n.tr("advanced.codec"), codecBox));
@@ -420,6 +454,9 @@ public final class CompressPanel extends ToolPanel {
         grid.add(Ui.field(I18n.tr("advanced.frameRate"), fpsBox));
         grid.add(Ui.field(I18n.tr("advanced.audio"), audioBox));
         grid.add(Ui.field(I18n.tr("advanced.audioBitrate"), audioBitrateBox));
+        if (info.hasAudio()) {
+            grid.add(Ui.field(I18n.tr("advanced.volume"), volumeSlider));
+        }
         panel.add(grid);
 
         JButton reset = new JButton(I18n.tr("compress.advanced.reset"));
@@ -467,6 +504,7 @@ public final class CompressPanel extends ToolPanel {
             audioBitrate = r == null || r == 0 ? null : r;
         }));
         hardwareBox.addActionListener(e -> changed(() -> hardware = hardwareBox.isSelected()));
+        volumeSlider.onChange(level -> changed(() -> volume = level));
         return panel;
     }
 
@@ -509,6 +547,8 @@ public final class CompressPanel extends ToolPanel {
             fpsBox.select(frameRate == null ? 0.0 : frameRate);
             audioBox.select(audio == null ? AudioChoice.AUTO : audio);
             audioBitrateBox.select(audioBitrate == null ? 0L : audioBitrate);
+            volumeSlider.setVolume(volume);
+            volumeSlider.setEnabled(!job.audio().isNone());
             boolean hwAvailable = engine != null && engine.tools().hardwareEncoder(job.video().codec()) != null;
             hardwareBox.setEnabled(hwAvailable);
             hardwareBox.setSelected(hwAvailable && job.video().hardware());

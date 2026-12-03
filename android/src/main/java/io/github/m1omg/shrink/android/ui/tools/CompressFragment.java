@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.Nullable;
 
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.slider.Slider;
 import com.google.android.material.textfield.TextInputEditText;
@@ -43,6 +44,7 @@ import io.github.m1omg.shrink.core.plan.Dimensions;
 import io.github.m1omg.shrink.core.plan.JobPlanner;
 import io.github.m1omg.shrink.core.plan.Plan;
 import io.github.m1omg.shrink.core.plan.PlanText;
+import io.github.m1omg.shrink.core.plan.SizeLimit;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -55,7 +57,9 @@ public final class CompressFragment extends ToolFragment {
     private long targetBytes;
     private final List<GlassCard> cards = new ArrayList<>();
     private Plan[] plans;
+    private LinearLayout targetSection;
     private TextInputLayout targetLayout;
+    private TextInputEditText targetField;
     private TextView warning;
     private GlassCard warningCard;
     private LinearLayout advanced;
@@ -70,6 +74,8 @@ public final class CompressFragment extends ToolFragment {
     private Double frameRate;
     private Long videoBitrate;
     private AudioChoice audio;
+    private double volume = 1.0;
+    private View volumeBox;
 
     private ActivityResultLauncher<Intent> preview;
 
@@ -98,6 +104,8 @@ public final class CompressFragment extends ToolFragment {
             return;
         }
         targetBytes = JobPlanner.suggestedTargetBytes(info);
+        volume = 1.0;
+        volumeBox = null;
         content.addView(Ui.secondary(c, I18n.tr("compress.original", I18n.fmt().size(info.sizeBytes()))));
 
         cards.clear();
@@ -133,7 +141,7 @@ public final class CompressFragment extends ToolFragment {
         targetLayout.setSuffixText(I18n.tr("compress.targetSize.unit"));
         targetLayout.setHelperText(I18n.tr("compress.targetSize.hint"));
         targetLayout.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_OUTLINE);
-        TextInputEditText targetField = new TextInputEditText(targetLayout.getContext());
+        targetField = new TextInputEditText(targetLayout.getContext());
         targetField.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         targetField.setText(I18n.fmt().megabytes(targetBytes));
         targetLayout.addView(targetField);
@@ -155,7 +163,17 @@ public final class CompressFragment extends ToolFragment {
                 }
             }
         });
-        content.addView(targetLayout, Ui.matchWrap(c, 12));
+        targetSection = new LinearLayout(c);
+        targetSection.setOrientation(LinearLayout.VERTICAL);
+        targetSection.addView(targetLayout);
+        // "Size for…": fills in the upload limit of a common app or service.
+        targetSection.addView(Ui.secondary(c, I18n.tr("compress.targetSize.presets")), Ui.matchWrap(c, 10));
+        ChipGroup limits = Ui.actionChips(c, Arrays.asList(SizeLimit.values()),
+                l -> I18n.tr("compress.targetSize.presetItem", I18n.tr(l.titleKey()), I18n.fmt().megabytes(l.bytes())),
+                l -> targetField.setText(I18n.fmt().megabytes(l.bytes())));
+        limits.setContentDescription(I18n.tr("compress.targetSize.presets.hint"));
+        targetSection.addView(limits, Ui.matchWrap(c, 4));
+        content.addView(targetSection, Ui.matchWrap(c, 12));
 
         warningCard = new GlassCard(c);
         warning = Ui.text(c, "", 14, false, R.color.warning);
@@ -246,6 +264,14 @@ public final class CompressFragment extends ToolFragment {
                     recompute();
                 });
 
+        if (info.hasAudio()) {
+            volumeBox = Ui.volumeSlider(c, volume, v -> {
+                volume = v;
+                recompute();
+            });
+            advanced.addView(volumeBox, Ui.matchWrap(c, 14));
+        }
+
         LinearLayout bitrateRow = new LinearLayout(c);
         bitrateRow.setOrientation(LinearLayout.HORIZONTAL);
         bitrateRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -306,7 +332,7 @@ public final class CompressFragment extends ToolFragment {
         Formats f = I18n.fmt();
         plans = new Plan[CompressionPreset.values().length];
         for (CompressionPreset p : CompressionPreset.values()) {
-            Plan plan = planner.compress(source, request(p));
+            Plan plan = JobPlanner.withAudioVolume(planner.compress(source, request(p)), volume);
             plans[p.ordinal()] = plan;
             GlassCard card = cards.get(p.ordinal());
             TextView size = card.findViewWithTag("size");
@@ -320,8 +346,11 @@ public final class CompressFragment extends ToolFragment {
             reductionText.setTextColor(Ui.color(requireContext(),
                     r > 0.5 && plan.feasible() ? R.color.success : R.color.warning));
         }
-        targetLayout.setVisibility(preset == CompressionPreset.TARGET_SIZE ? View.VISIBLE : View.GONE);
+        targetSection.setVisibility(preset == CompressionPreset.TARGET_SIZE ? View.VISIBLE : View.GONE);
         Plan current = plan();
+        if (volumeBox != null) {
+            volumeBox.findViewWithTag(Ui.VOLUME_SLIDER).setEnabled(!current.job().audio().isNone());
+        }
         String warnings = PlanText.warnings(current);
         warningCard.setVisibility(warnings == null ? View.GONE : View.VISIBLE);
         warning.setText(warnings == null ? "" : warnings);
