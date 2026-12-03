@@ -186,6 +186,48 @@ class EngineIntegrationTest {
         assertEquals("mp3", engine.probe(mp3.output()).audio().codecName());
     }
 
+    /** Mean and peak level in dB from half a second on, measured by ffmpeg's volumedetect filter. */
+    private static double[] loudness(Path file) throws Exception {
+        Process p = new ProcessBuilder(engine.tools().ffmpeg().toString(), "-hide_banner", "-nostats", "-ss", "0.5",
+                "-i", file.toString(), "-af", "volumedetect", "-f", "null", "-").redirectErrorStream(true).start();
+        String log = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(0, p.waitFor(), log);
+        java.util.regex.Matcher mean = java.util.regex.Pattern.compile("mean_volume: (-?[0-9.]+) dB").matcher(log);
+        java.util.regex.Matcher max = java.util.regex.Pattern.compile("max_volume: (-?[0-9.]+) dB").matcher(log);
+        assertTrue(mean.find() && max.find(), log);
+        return new double[] {Double.parseDouble(mean.group(1)), Double.parseDouble(max.group(1))};
+    }
+
+    @Test
+    void volumeMakesTheSoundLouderOrQuieter() throws Exception {
+        MediaInfo src = engine.probe(clip360);
+        Plan m4a = PLANNER.extractAudio(src, AudioFileFormat.M4A, 0, true, 0);
+        double original = loudness(run(m4a, "volume-100.m4a").output())[0];
+        double quieter = loudness(run(JobPlanner.withAudioVolume(m4a, 0.5), "volume-50.m4a").output())[0];
+        double louder = loudness(run(JobPlanner.withAudioVolume(m4a, 2.0), "volume-200.m4a").output())[0];
+        assertEquals(original - 6.0, quieter, 0.5, "half the volume is 6 dB quieter");
+        assertEquals(original + 6.0, louder, 0.5, "twice the volume is 6 dB louder");
+
+        // The volume also applies when the video is only copied.
+        Plan mkv = JobPlanner.withAudioVolume(PLANNER.convert(src, Container.MKV), 0.5);
+        assertTrue(mkv.job().video().isCopy());
+        assertEquals(original - 6.0, loudness(run(mkv, "volume-50.mkv").output())[0], 0.5);
+    }
+
+    @Test
+    void loudSoundIsLimitedInsteadOfClipped() throws Exception {
+        // A tone that swells between 0.2 and 0.9 of full scale, made twice as loud.
+        Path loud = dir.resolve("loud.wav");
+        ffmpeg("-f", "lavfi", "-i", "aevalsrc=(1-exp(-20*t))*(0.55+0.35*sin(PI*t))*sin(2*PI*440*t):s=48000:d=4",
+                loud.toString());
+        Plan mp3 = JobPlanner.withAudioVolume(
+                PLANNER.extractAudio(engine.probe(loud), AudioFileFormat.MP3, 192_000, true, 0), 2.0);
+        double[] boosted = loudness(run(mp3, "loud-200.mp3").output());
+        // Clipped, the peaks would sit at 0 dB; the limiter holds them at -1 dB.
+        assertTrue(boosted[1] < -0.5, "peaks stay below full scale: " + boosted[1] + " dB");
+        assertTrue(boosted[0] > loudness(loud)[0] + 1.0, "it is still louder: " + boosted[0] + " dB");
+    }
+
     @Test
     void convertToMkvCopiesAndWebmReencodes() throws Exception {
         MediaInfo src = engine.probe(clip360);

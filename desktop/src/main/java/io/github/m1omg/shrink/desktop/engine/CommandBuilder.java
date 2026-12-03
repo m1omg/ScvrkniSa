@@ -546,7 +546,7 @@ public final class CommandBuilder {
 
     // ------------------------------------------------------------------ audio
 
-    private static void audioOptions(List<String> cmd, Job job) {
+    private void audioOptions(List<String> cmd, Job job) {
         AudioOutput out = job.audio();
         if (out.isCopy()) {
             cmd.addAll(Arrays.asList("-c:a", "copy"));
@@ -557,11 +557,13 @@ public final class CommandBuilder {
         AudioCodec codec = out.codec();
         int channels = out.channels();
         int sourceChannels = a.channels();
+        // There can be only one -af, so all audio filters go into one chain.
+        List<String> filters = new ArrayList<>();
         switch (codec) {
             case OPUS:
                 cmd.addAll(Arrays.asList("-c:a", "libopus", "-b:a", Long.toString(out.bitrate()), "-vbr", "on"));
                 if (channels == 0 && sourceChannels > 2) {
-                    cmd.addAll(Arrays.asList("-af", "aformat=channel_layouts=7.1|5.1|stereo|mono"));
+                    filters.add("aformat=channel_layouts=7.1|5.1|stereo|mono");
                 }
                 break;
             case MP3:
@@ -584,5 +586,26 @@ public final class CommandBuilder {
         if (channels > 0) {
             cmd.addAll(Arrays.asList("-ac", Integer.toString(channels)));
         }
+        filters.addAll(volumeFilters(job));
+        if (!filters.isEmpty()) {
+            cmd.addAll(Arrays.asList("-af", String.join(",", filters)));
+        }
+    }
+
+    /**
+     * Filters that make the sound louder or quieter. When it gets louder, a
+     * limiter holds the peaks at -1 dB (the usual headroom for lossy audio),
+     * so they are not cut off harshly.
+     */
+    List<String> volumeFilters(Job job) {
+        List<String> filters = new ArrayList<>();
+        if (!job.changesVolume()) {
+            return filters;
+        }
+        filters.add(String.format(Locale.ROOT, "volume=%.2f", job.audioVolume()));
+        if (job.audioVolume() > 1.0 && tools.hasFilter("alimiter")) {
+            filters.add("alimiter=limit=0.891:level=0");
+        }
+        return filters;
     }
 }

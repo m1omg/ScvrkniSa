@@ -4,6 +4,7 @@ import io.github.m1omg.shrink.core.i18n.I18n;
 import io.github.m1omg.shrink.core.model.AudioFileFormat;
 import io.github.m1omg.shrink.core.model.AudioStream;
 import io.github.m1omg.shrink.core.model.MediaInfo;
+import io.github.m1omg.shrink.core.plan.JobPlanner;
 import io.github.m1omg.shrink.core.plan.Plan;
 import io.github.m1omg.shrink.desktop.AppContext;
 import io.github.m1omg.shrink.desktop.ui.components.Banner;
@@ -12,6 +13,7 @@ import io.github.m1omg.shrink.desktop.ui.components.OptionCard;
 import io.github.m1omg.shrink.desktop.ui.components.ResponsiveGrid;
 import io.github.m1omg.shrink.desktop.ui.components.SelectableCard;
 import io.github.m1omg.shrink.desktop.ui.components.Ui;
+import io.github.m1omg.shrink.desktop.ui.components.VolumeSlider;
 import io.github.m1omg.shrink.desktop.ui.theme.Theme;
 
 import javax.swing.JPanel;
@@ -27,6 +29,7 @@ public final class ExtractAudioPanel extends ToolPanel {
     private AudioFileFormat format = AudioFileFormat.M4A;
     private long bitrate;
     private int track;
+    private double volume = 1.0;
     private Plan plan;
     private Combo<Long> quality;
 
@@ -38,6 +41,7 @@ public final class ExtractAudioPanel extends ToolPanel {
     protected void buildFor(MediaInfo info) {
         plan = null;
         track = 0;
+        volume = 1.0;
         if (!info.hasAudio()) {
             body.add(new Banner(Banner.Kind.INFO, I18n.tr("extract.noAudio")));
             return;
@@ -60,8 +64,10 @@ public final class ExtractAudioPanel extends ToolPanel {
         SelectableCard.group(cards);
         body.add(grid);
 
+        // With a changed volume the sound has to be re-encoded, so "keep" becomes "same quality".
         quality = new Combo<>(new ArrayList<>(), v -> v == null ? "" : v == 0
-                ? I18n.tr("extract.keepOriginal") : I18n.tr("extract.bitrate.label", v / 1000));
+                ? I18n.tr(Math.abs(volume - 1.0) > 0.005 ? "extract.sameQuality" : "extract.keepOriginal")
+                : I18n.tr("extract.bitrate.label", v / 1000));
         quality.addActionListener(e -> {
             Long v = quality.selected();
             if (v != null && v != bitrate) {
@@ -87,6 +93,13 @@ public final class ExtractAudioPanel extends ToolPanel {
             });
             fields.add(Ui.field(I18n.tr("extract.track"), tracks));
         }
+        VolumeSlider volumeSlider = new VolumeSlider();
+        volumeSlider.onChange(v -> {
+            volume = v;
+            quality.repaint();
+            recompute();
+        });
+        fields.add(Ui.field(I18n.tr("advanced.volume"), volumeSlider));
         body.add(fields);
         updateQualityChoices();
         recompute();
@@ -121,7 +134,7 @@ public final class ExtractAudioPanel extends ToolPanel {
     }
 
     private void recompute() {
-        plan = app.planner().extractAudio(source, format, bitrate, true, track);
+        plan = JobPlanner.withAudioVolume(app.planner().extractAudio(source, format, bitrate, true, track), volume);
         fireChanged();
     }
 
