@@ -10,6 +10,7 @@ import android.util.Log;
 import androidx.annotation.OptIn;
 import androidx.media3.common.Effect;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.audio.AudioProcessor;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.effect.FrameDropEffect;
 import androidx.media3.effect.Presentation;
@@ -82,12 +83,29 @@ public final class Media3Runner {
     }
 
     public void start(Job job, Uri input, File output, Listener listener) {
-        start(job, input, output, listener, false);
+        start(job, input, output, listener, constantBitrateFirst(job));
+    }
+
+    /**
+     * Whether a job's first try should already use a constant bitrate (CBR).
+     * Target size promises a size, and encoders keep to a constant bitrate much
+     * more strictly than to the default variable one, so it uses CBR right away
+     * where the phone offers it in hardware and is not built on a MediaTek chip
+     * (see {@link EncoderSupport#constantBitrateAdvisable}). Saves a second try.
+     */
+    public static boolean constantBitrateFirst(Job job) {
+        if (!job.strictSize()) {
+            return false;
+        }
+        Job adapted = adapt(job);
+        return adapted.video().isEncode()
+                && EncoderSupport.constantBitrateAdvisable(EncoderSupport.mimeOf(adapted.video().codec()));
     }
 
     /**
      * @param constantBitrate encode video with a constant bitrate (CBR) instead of the
-     *                        default variable one; used when a first try came out too big
+     *                        default variable one: for Target size, or when a first try
+     *                        came out too big
      */
     public void start(Job job, Uri input, File output, Listener listener, boolean constantBitrate) {
         Job adapted = adapt(job);
@@ -114,7 +132,7 @@ public final class Media3Runner {
         int kbps = (int) Math.max(64, job.audio().isEncode() ? job.audio().bitrate() / 1000 : 192);
         Thread worker = new Thread(() -> {
             try {
-                Mp3Extractor.extract(context, input, job.audioStreamIndex(), kbps, output,
+                Mp3Extractor.extract(context, input, job.audioStreamIndex(), kbps, job.audioVolume(), output,
                         percent -> main.post(() -> listener.progress(percent)), cancelled);
                 main.post(() -> {
                     if (!cancelled.get()) {
@@ -162,10 +180,14 @@ public final class Media3Runner {
                 effects.add(FrameDropEffect.createDefaultFrameDropEffect((float) job.outputFrameRate()));
             }
         }
+        List<AudioProcessor> audioProcessors = new ArrayList<>();
+        if (audio && job.audio().isEncode() && job.changesVolume()) {
+            audioProcessors.add(new VolumeAudioProcessor(job.audioVolume()));
+        }
         EditedMediaItem item = new EditedMediaItem.Builder(itemBuilder.build())
                 .setRemoveAudio(!audio)
                 .setRemoveVideo(!video)
-                .setEffects(new Effects(Collections.emptyList(), effects))
+                .setEffects(new Effects(audioProcessors, effects))
                 .build();
         List<EditedMediaItem> items = Collections.singletonList(item);
         EditedMediaItemSequence sequence;
@@ -195,7 +217,8 @@ public final class Media3Runner {
                                 + " " + result.averageVideoBitrate + " bit/s (asked "
                                 + (job.video().isEncode() ? job.video().bitrate() : 0)
                                 + (constantBitrate ? ", constant" : "") + "); audio: "
-                                + result.audioEncoderName + " " + result.averageAudioBitrate + " bit/s");
+                                + result.audioEncoderName + " " + result.averageAudioBitrate + " bit/s"
+                                + (job.changesVolume() ? ", volume " + job.audioVolume() : ""));
                         try {
                             if (job.container() == Container.MOV) {
                                 MovBrand.apply(output);

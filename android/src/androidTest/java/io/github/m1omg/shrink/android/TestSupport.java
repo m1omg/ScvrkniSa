@@ -5,6 +5,8 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.media.AudioFormat;
+import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.media.MediaMetadataRetriever;
@@ -28,6 +30,8 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
@@ -248,6 +252,101 @@ final class TestSupport {
             return "Output{" + bytes + " B, " + durationSeconds + " s, " + width + "x" + height + " rot " + rotation
                     + ", frames " + frameCount + ", video " + videoMime + ", audio " + audioMime + " x"
                     + audioChannels + ", " + plan + "}";
+        }
+    }
+
+    /**
+     * Mean loudness (RMS) of a file's first sound track in dB of full scale,
+     * decoded with the phone's own decoder. The same measure as FFmpeg's
+     * mean_volume.
+     */
+    static double loudness(Uri uri) throws IOException {
+        MediaExtractor extractor = new MediaExtractor();
+        MediaCodec decoder = null;
+        try {
+            extractor.setDataSource(context(), uri, null);
+            int track = -1;
+            for (int i = 0; i < extractor.getTrackCount() && track < 0; i++) {
+                String mime = extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME);
+                if (mime != null && mime.startsWith("audio/")) {
+                    track = i;
+                }
+            }
+            if (track < 0) {
+                throw new AssertionError("no sound in " + uri);
+            }
+            extractor.selectTrack(track);
+            MediaFormat format = extractor.getTrackFormat(track);
+            decoder = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME));
+            decoder.configure(format, null, null, 0);
+            decoder.start();
+            int encoding = AudioFormat.ENCODING_PCM_16BIT;
+            double sum = 0;
+            long count = 0;
+            boolean inputDone = false;
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            long deadline = SystemClock.elapsedRealtime() + 60_000;
+            while (SystemClock.elapsedRealtime() < deadline) {
+                if (!inputDone) {
+                    int in = decoder.dequeueInputBuffer(10_000);
+                    if (in >= 0) {
+                        ByteBuffer buffer = decoder.getInputBuffer(in);
+                        int size = buffer == null ? -1 : extractor.readSampleData(buffer, 0);
+                        if (size < 0) {
+                            decoder.queueInputBuffer(in, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                            inputDone = true;
+                        } else {
+                            decoder.queueInputBuffer(in, 0, size, extractor.getSampleTime(), 0);
+                            extractor.advance();
+                        }
+                    }
+                }
+                int out = decoder.dequeueOutputBuffer(info, 10_000);
+                if (out == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    MediaFormat of = decoder.getOutputFormat();
+                    if (of.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                        encoding = of.getInteger(MediaFormat.KEY_PCM_ENCODING);
+                    }
+                } else if (out >= 0) {
+                    ByteBuffer pcm = decoder.getOutputBuffer(out);
+                    if (pcm != null && info.size > 0) {
+                        pcm.position(info.offset);
+                        pcm.limit(info.offset + info.size);
+                        ByteBuffer b = pcm.slice().order(ByteOrder.nativeOrder());
+                        if (encoding == AudioFormat.ENCODING_PCM_FLOAT) {
+                            while (b.remaining() >= 4) {
+                                double v = b.getFloat();
+                                sum += v * v;
+                                count++;
+                            }
+                        } else {
+                            while (b.remaining() >= 2) {
+                                double v = b.getShort() / 32768.0;
+                                sum += v * v;
+                                count++;
+                            }
+                        }
+                    }
+                    decoder.releaseOutputBuffer(out, false);
+                    if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        break;
+                    }
+                }
+            }
+            if (count == 0) {
+                throw new AssertionError("no sound decoded from " + uri);
+            }
+            return 10 * Math.log10(sum / count + 1e-20);
+        } finally {
+            if (decoder != null) {
+                try {
+                    decoder.stop();
+                } catch (IllegalStateException ignored) {
+                    // never started
+                }
+                decoder.release();
+            }
+            extractor.release();
         }
     }
 

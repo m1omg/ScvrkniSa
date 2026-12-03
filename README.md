@@ -14,12 +14,12 @@ and no codec packs to install.
 
 | Tool | What it does |
 | --- | --- |
-| **Compress** | Makes the file smaller. Choose **Higher quality**, **Balanced** (recommended), **Smaller file**, or a **Target size** in MB. Each card shows the estimated size and how much smaller it will be *before* you start. |
+| **Compress** | Makes the file smaller. Choose **Higher quality**, **Balanced** (recommended), **Smaller file**, or a **Target size** in MB. Each card shows the estimated size and how much smaller it will be *before* you start. **Size for…** fills in a common upload limit: Discord 20 MB, e-mail 15 MB, Messenger 25 MB or WhatsApp 64 MB. |
 | **Preview 5 s** | Encodes a 5-second excerpt with the chosen settings and plays it next to the original, with a slider to compare them. |
 | **Trim video** | Keeps only the part you select. Drag the handles on the timeline or type the times. |
 | **Rotate video** | Turns the video by 90°, 180° or 270°. When possible this is instant and lossless (no re-encoding). |
 | **Mute video** | Removes the sound. The picture is copied, not re-encoded. |
-| **Extract audio** | Saves the soundtrack as **M4A** or **MP3**. |
+| **Extract audio** | Saves the soundtrack as **M4A** or **MP3**, louder or quieter if you like. |
 | **Convert format** | **MP4**, **MOV**, **MKV** or **WEBM**. Streams are copied without loss when the new format allows it. |
 | **Change resolution** | For example 4K → 1080p, or any other size. |
 | **Change frame rate** | For example 60 → 30 fps. |
@@ -28,8 +28,8 @@ and no codec packs to install.
 Also included: a **History** tab with earlier results, **Settings** (the gear
 icon), light and dark themes that follow the system, drag and drop, "Open with
 Shrink!" from the file manager, and **Advanced settings** for codec, bitrate,
-quality (CRF), resolution, frame rate and audio. You never *need* to touch
-those: the automatic settings are chosen from the video itself.
+quality (CRF), resolution, frame rate, audio and volume. You never *need* to
+touch those: the automatic settings are chosen from the video itself.
 
 | | |
 | --- | --- |
@@ -135,7 +135,22 @@ desktop, the software encoder makes two passes to hit it accurately; with a
 hardware encoder, Shrink! leaves a slightly bigger safety margin instead. If an
 encoder (usually a hardware one) still overshoots the estimate by more than
 15 %, Shrink! automatically encodes once more with stricter settings (on
-Android: constant bitrate) and keeps the smaller file.
+Android: constant bitrate) and keeps the smaller file. On Android, **Target
+size** uses a constant bitrate from the start where the phone's hardware
+encoder offers it, so it usually needs no second try. Phones with a MediaTek
+chip keep the variable bitrate, because some of their encoders are reported to
+handle a constant one badly.
+
+**Size for…** offers the limits for free accounts as of December 2026. E-mail
+uses 15 MB: Gmail takes 25 MB and Outlook 20 MB, and sending a file by e-mail
+makes it about a third bigger. WhatsApp takes 64 MB for videos sent as media on
+slower connections (100 MB on fast ones). Services change their limits now and
+then; you can always type any size.
+
+**Volume** (in Advanced settings and in Extract audio) goes from 0 to 200 %.
+When the sound gets louder, a limiter holds the peaks at −1 dB instead of
+cutting them off, so loud parts do not crackle. Changing the volume means the
+sound is re-encoded, even where it would otherwise be copied.
 
 ## Building it yourself
 

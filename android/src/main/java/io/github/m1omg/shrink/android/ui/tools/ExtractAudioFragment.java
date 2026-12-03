@@ -10,6 +10,7 @@ import io.github.m1omg.shrink.core.i18n.I18n;
 import io.github.m1omg.shrink.core.model.AudioFileFormat;
 import io.github.m1omg.shrink.core.model.AudioStream;
 import io.github.m1omg.shrink.core.model.MediaInfo;
+import io.github.m1omg.shrink.core.plan.JobPlanner;
 import io.github.m1omg.shrink.core.plan.Plan;
 
 import java.util.ArrayList;
@@ -22,6 +23,8 @@ public final class ExtractAudioFragment extends ToolFragment {
 
     private AudioFileFormat format = AudioFileFormat.M4A;
     private long bitrate;
+    private double volume = 1.0;
+    private com.google.android.material.chip.Chip keepChip;
     private Plan plan;
     private android.widget.LinearLayout qualityHolder;
 
@@ -50,6 +53,14 @@ public final class ExtractAudioFragment extends ToolFragment {
         content.addView(Ui.heading(c, I18n.tr("extract.quality")), Ui.matchWrap(c, 18));
         qualityHolder = new android.widget.LinearLayout(c);
         content.addView(qualityHolder, Ui.matchWrap(c, 6));
+        volume = 1.0;
+        content.addView(Ui.volumeSlider(c, volume, v -> {
+            volume = v;
+            if (keepChip != null) {
+                keepChip.setText(keepLabel());
+            }
+            recompute();
+        }), Ui.matchWrap(c, 18));
         showQuality(c);
         recompute();
     }
@@ -67,15 +78,22 @@ public final class ExtractAudioFragment extends ToolFragment {
         values.addAll(Arrays.asList(128_000L, 192_000L, 256_000L, 320_000L));
         bitrate = canCopy ? 0 : 192_000;
         qualityHolder.removeAllViews();
-        qualityHolder.addView(Ui.chips(c, values, bitrate, v -> v == 0 ? I18n.tr("extract.keepOriginal")
+        com.google.android.material.chip.ChipGroup chips = Ui.chips(c, values, bitrate, v -> v == 0 ? keepLabel()
                 : I18n.tr("extract.bitrate.label", v / 1000), v -> {
                     bitrate = v;
                     recompute();
-                }));
+                });
+        keepChip = canCopy ? (com.google.android.material.chip.Chip) chips.getChildAt(0) : null;
+        qualityHolder.addView(chips);
+    }
+
+    /** With a changed volume the sound has to be re-encoded, so "keep" becomes "same quality". */
+    private String keepLabel() {
+        return I18n.tr(Math.abs(volume - 1.0) > 0.005 ? "extract.sameQuality" : "extract.keepOriginal");
     }
 
     private void recompute() {
-        plan = planner().extractAudio(source, format, bitrate, true, 0);
+        plan = JobPlanner.withAudioVolume(planner().extractAudio(source, format, bitrate, true, 0), volume);
         refresh();
     }
 

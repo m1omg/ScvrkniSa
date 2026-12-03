@@ -7,6 +7,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.LargeTest;
 import androidx.test.rule.GrantPermissionRule;
 
+import io.github.m1omg.shrink.android.media.EncoderSupport;
+import io.github.m1omg.shrink.android.media.Media3Runner;
 import io.github.m1omg.shrink.android.media.MediaProbe;
 import io.github.m1omg.shrink.core.model.AudioFileFormat;
 import io.github.m1omg.shrink.core.model.CompressionPreset;
@@ -106,6 +108,45 @@ public class ToolsTest {
         assertDuration(o, SOURCE_SECONDS, 0.35);
         // Hardware encoders are less exact than software ones; allow 25 % for this tiny clip.
         TestSupport.assertSize("close to the target of " + target + ": " + o, o.bytes < target * 1.25);
+    }
+
+    @Test
+    public void onlyTargetSizeStartsWithConstantBitrate() {
+        Job target = planner().compress(source, CompressionRequest.targetSize(video.length() / 3)).job();
+        Job balanced = planner().compress(source, CompressionRequest.of(CompressionPreset.BALANCED)).job();
+        assertTrue(target.strictSize());
+        assertFalse(balanced.strictSize());
+        assertFalse(Media3Runner.constantBitrateFirst(balanced));
+        assertEquals(EncoderSupport.constantBitrateAdvisable("video/avc"), Media3Runner.constantBitrateFirst(target));
+        android.util.Log.i("ShrinkTest", "MediaTek: " + EncoderSupport.isMediaTek() + "; constant bitrate for H.264: "
+                + EncoderSupport.constantBitrateAdvisable("video/avc"));
+    }
+
+    @Test
+    public void volumeMakesTheSoundQuieter() throws Exception {
+        double original = TestSupport.loudness(input);
+        Plan m4a = JobPlanner.withAudioVolume(planner().extractAudio(source, AudioFileFormat.M4A, 0, true, 0), 0.5);
+        assertTrue("the copied sound is re-encoded", m4a.job().audio().isEncode());
+        TestSupport.Output o = run(m4a);
+        assertEquals("half the volume is 6 dB quieter: " + o, original - 6.0, TestSupport.loudness(o.uri), 1.0);
+    }
+
+    @Test
+    public void volumeMakesTheSoundLouderWhenCompressing() throws Exception {
+        double original = TestSupport.loudness(input);
+        TestSupport.Output o = run(JobPlanner.withAudioVolume(
+                planner().compress(source, CompressionRequest.of(CompressionPreset.BALANCED)), 2.0));
+        assertNotNull(o.toString(), o.videoMime);
+        assertEquals("twice the volume is 6 dB louder: " + o, original + 6.0, TestSupport.loudness(o.uri), 1.0);
+    }
+
+    @Test
+    public void volumeWorksForMp3() throws Exception {
+        double original = TestSupport.loudness(input);
+        TestSupport.Output o = run(JobPlanner.withAudioVolume(
+                planner().extractAudio(source, AudioFileFormat.MP3, 192_000, false, 0), 2.0));
+        assertEquals(o.toString(), "audio/mpeg", o.audioMime);
+        assertEquals("twice the volume is 6 dB louder: " + o, original + 6.0, TestSupport.loudness(o.uri), 1.0);
     }
 
     @Test
