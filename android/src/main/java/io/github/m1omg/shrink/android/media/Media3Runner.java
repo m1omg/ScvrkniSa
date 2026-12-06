@@ -40,6 +40,7 @@ import io.github.m1omg.shrink.core.model.RateControl;
 import io.github.m1omg.shrink.core.model.VideoCodec;
 import io.github.m1omg.shrink.core.model.VideoOutput;
 import io.github.m1omg.shrink.core.model.VideoStream;
+import io.github.m1omg.shrink.core.plan.JobPlanner;
 import io.github.m1omg.shrink.core.plan.QualityModel;
 
 import java.io.File;
@@ -181,8 +182,17 @@ public final class Media3Runner {
             }
         }
         List<AudioProcessor> audioProcessors = new ArrayList<>();
-        if (audio && job.audio().isEncode() && job.changesVolume()) {
-            audioProcessors.add(new VolumeAudioProcessor(job.audioVolume()));
+        if (audio && job.audio().isEncode()) {
+            int channels = job.audio().channels();
+            List<AudioStream> tracks = job.source().audioStreams();
+            AudioStream sourceAudio = tracks.isEmpty() ? null
+                    : tracks.get(Math.min(Math.max(job.audioStreamIndex(), 0), tracks.size() - 1));
+            if ((channels == 1 || channels == 2) && sourceAudio != null && sourceAudio.channels() > channels) {
+                audioProcessors.addAll(ChannelDownmix.to(channels));
+            }
+            if (job.changesVolume()) {
+                audioProcessors.add(new VolumeAudioProcessor(job.audioVolume()));
+            }
         }
         EditedMediaItem item = new EditedMediaItem.Builder(itemBuilder.build())
                 .setRemoveAudio(!audio)
@@ -241,7 +251,9 @@ public final class Media3Runner {
         DefaultEncoderFactory.Builder encoders = new DefaultEncoderFactory.Builder(context).setEnableFallback(true);
         if (encodeVideo) {
             builder.setVideoMimeType(EncoderSupport.mimeOf(job.video().codec()));
-            long bitrate = Math.min(Integer.MAX_VALUE, Math.max(64_000, job.video().bitrate()));
+            // The planner keeps very small files at a matching small size and frame rate,
+            // so low bitrates are fine here; Media3 moves them into the encoder's range.
+            long bitrate = Math.min(Integer.MAX_VALUE, Math.max(JobPlanner.MIN_VIDEO_BITRATE, job.video().bitrate()));
             VideoEncoderSettings.Builder settings = new VideoEncoderSettings.Builder().setBitrate((int) bitrate);
             if (constantBitrate) {
                 settings.setBitrateMode(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);

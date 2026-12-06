@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.m1omg.shrink</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>Shrink!</name>
+  <summary>Compress, convert and edit videos</summary>
+  <summary xml:lang="sk">Komprimujte, konvertujte a upravujte videá</summary>
+  <developer id="io.github.m1omg">
+    <name>m1omg</name>
+  </developer>
+  <description>
+    <p>
+      Shrink! makes videos smaller with a few clicks: pick a quality level or the
+      exact size you need, for example to send a video by e-mail or chat.
+    </p>
+    <p>It also trims, rotates, mutes and converts videos, changes their resolution
+      and frame rate, and extracts the sound. It uses the graphics chip when it can
+      and works offline.</p>
+    <p xml:lang="sk">
+      Shrink! zmenší video na pár kliknutí: vyberte úroveň kvality alebo presnú
+      veľkosť, ktorú potrebujete, napríklad na poslanie e-mailom alebo v chate.
+    </p>
+    <p xml:lang="sk">Video vie aj strihať, otáčať, stlmiť a konvertovať, meniť jeho
+      rozlíšenie a snímkovú frekvenciu a vybrať z neho zvuk. Keď sa dá, používa
+      grafický čip, a funguje aj bez internetu.</p>
+  </description>
+  <launchable type="desktop-id">io.github.m1omg.shrink.desktop</launchable>
+  <url type="homepage">https://github.com/m1omg/ScvrkniSa</url>
+  <url type="bugtracker">https://github.com/m1omg/ScvrkniSa/issues</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Video</category>
+  </categories>
+  <provides>
+    <binary>shrink</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+</component>

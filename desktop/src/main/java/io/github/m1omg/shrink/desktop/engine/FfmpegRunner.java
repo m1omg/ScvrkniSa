@@ -86,7 +86,7 @@ public final class FfmpegRunner {
         }
         Process process;
         try {
-            ProcessBuilder pb = new ProcessBuilder(cmd);
+            ProcessBuilder pb = FfmpegProcess.builder(cmd);
             if (workDir != null) {
                 pb.directory(workDir.toFile());
             }
@@ -200,7 +200,7 @@ public final class FfmpegRunner {
     public static byte[] capture(List<String> command, long timeoutSeconds) throws EngineException {
         Process process;
         try {
-            process = new ProcessBuilder(command).start();
+            process = FfmpegProcess.builder(command).start();
         } catch (IOException e) {
             throw new EngineException("Could not start " + command.get(0) + ": " + e.getMessage(), "", e);
         }

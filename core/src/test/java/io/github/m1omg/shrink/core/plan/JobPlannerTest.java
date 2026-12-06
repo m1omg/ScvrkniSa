@@ -202,6 +202,112 @@ class JobPlannerTest {
     }
 
     @Test
+    void lowFrameRates() {
+        assertEquals(15, JobPlanner.lowFrameRate(30), 1e-9);
+        assertEquals(15, JobPlanner.lowFrameRate(60), 1e-9);
+        assertEquals(14.985, JobPlanner.lowFrameRate(59.94), 1e-9);
+        assertEquals(12.5, JobPlanner.lowFrameRate(25), 1e-9);
+        assertEquals(12, JobPlanner.lowFrameRate(24), 1e-9);
+        assertEquals(15, JobPlanner.lowFrameRate(120), 1e-9);
+        assertEquals(20, JobPlanner.lowFrameRate(20), 1e-9);
+        assertEquals(15, JobPlanner.lowFrameRate(15), 1e-9);
+        assertEquals(10, JobPlanner.lowFrameRate(10), 1e-9);
+    }
+
+    /** Sources of many shapes, as phones and cameras record them. */
+    private static List<MediaInfo> variedSources() {
+        return List.of(
+                TestMedia.example720p(),
+                TestMedia.phone4kHevc(),
+                TestMedia.video("long.mp4", 600_000_000, 600, "h264", 1920, 1080, 30, 7_800_000, "aac", 192_000, 2,
+                        null, 0),
+                TestMedia.video("pal.mkv", 90_000_000, 120, "h264", 1280, 720, 25, 5_800_000, "opus", 96_000, 6,
+                        null, 0),
+                TestMedia.video("mono.mp4", 20_000_000, 45, "h264", 640, 480, 24, 3_500_000, "aac", 48_000, 1,
+                        null, 0),
+                TestMedia.video("silent.mp4", 30_000_000, 30, "h264", 1920, 1080, 60, 8_000_000, null, 0, 0,
+                        null, 0),
+                TestMedia.video("tiny.3gp", 400_000, 20, "h263", 176, 144, 15, 140_000, "aac", 24_000, 1,
+                        null, 0));
+    }
+
+    @Test
+    void theSmallestPossibleSizeCanReallyBeMade() {
+        for (MediaInfo src : variedSources()) {
+            for (boolean hardware : new boolean[] {false, true}) {
+                CompressionRequest.Builder req = CompressionRequest.builder(CompressionPreset.TARGET_SIZE)
+                        .hardware(hardware);
+                Plan tooSmall = planner.compress(src, req.targetBytes(10_000).build());
+                assertFalse(tooSmall.feasible(), src.fileName());
+                long minimum = tooSmall.minimumBytes();
+                assertTrue(minimum > 10_000, src.fileName());
+                // Exactly the size shown, and everything above it, must be accepted...
+                for (long target = minimum; target < Math.min(minimum * 3, src.sizeBytes()); target += 7_000) {
+                    Plan plan = planner.compress(src, req.targetBytes(target).build());
+                    assertTrue(plan.feasible(), src.fileName() + " " + hardware + " target " + target
+                            + " minimum " + minimum + " " + plan.warnings());
+                    assertEquals(minimum, plan.minimumBytes(), src.fileName());
+                    assertTrue(plan.estimatedBytes() <= target, src.fileName() + " " + plan.job());
+                }
+                // ...and a size clearly below it refused, saying it is too small.
+                Plan below = planner.compress(src, req.targetBytes(minimum * 9 / 10).build());
+                assertFalse(below.feasible(), src.fileName());
+                assertTrue(below.has(PlanWarning.TARGET_TOO_SMALL), src.fileName());
+            }
+        }
+    }
+
+    @Test
+    void theSmallestSizeIsShownRoundedUp() {
+        assertEquals(270_000, JobPlanner.roundUpForInput(265_001));
+        assertEquals(270_000, JobPlanner.roundUpForInput(270_000));
+        assertEquals(2_700_000, JobPlanner.roundUpForInput(2_610_000));
+        assertEquals(1_000_000, JobPlanner.roundUpForInput(995_000));
+        assertEquals(101_000_000, JobPlanner.roundUpForInput(100_200_000));
+    }
+
+    @Test
+    void tinyTargetsUseFewerFramesASmallerPictureAndMonoSound() {
+        // 30 seconds of 1080p into half a megabyte: at 240p and 30 fps the picture
+        // would smear and break up, so fewer frames and a smaller picture are used.
+        MediaInfo src = TestMedia.video("clip.mp4", 30_000_000, 30, "h264", 1920, 1080, 30, 7_800_000, "aac",
+                128_000, 2, null, 0);
+        Plan plan = planner.compress(src, CompressionRequest.targetSize(500_000));
+        assertTrue(plan.feasible(), plan.warnings().toString());
+        Job job = plan.job();
+        assertEquals(15.0, job.outputFrameRate(), 1e-9);
+        assertTrue(Math.min(job.outputWidth(), job.outputHeight()) < 240, job.toString());
+        assertEquals(1, job.audio().channels());
+        assertEquals(JobPlanner.MIN_AUDIO_BITRATE, job.audio().bitrate());
+        double quality = QualityModel.normalizedBpp(job.video().bitrate(), job.outputWidth(), job.outputHeight(),
+                job.outputFrameRate());
+        assertTrue(quality >= QualityModel.BPP_SMOOTH, "quality " + quality);
+
+        // A roomier budget keeps 30 fps, 240p and stereo sound as before.
+        Job roomy = planner.compress(src, CompressionRequest.targetSize(1_000_000)).job();
+        assertEquals(0, roomy.outputFrameRate(), 1e-9);
+        assertEquals(240, Math.min(roomy.outputWidth(), roomy.outputHeight()));
+        assertEquals(0, roomy.audio().channels());
+
+        // What the person chose in the advanced settings is kept.
+        Job fixed = planner.compress(src, CompressionRequest.builder(CompressionPreset.TARGET_SIZE)
+                .targetBytes(500_000).frameRate(24.0).shortSide(360).audioBitrate(64_000L).build()).job();
+        assertEquals(24.0, fixed.outputFrameRate(), 1e-9);
+        assertEquals(360, Math.min(fixed.outputWidth(), fixed.outputHeight()));
+        assertEquals(0, fixed.audio().channels());
+        assertEquals(64_000, fixed.audio().bitrate());
+    }
+
+    @Test
+    void portraitPhoneVideosShrinkAlongTheirShortSide() {
+        MediaInfo src = TestMedia.video("IMG_1.mp4", 40_000_000, 40, "h264", 1080, 1920, 30, 7_800_000, "aac",
+                128_000, 2, null, 0);
+        Job job = planner.compress(src, CompressionRequest.targetSize(600_000)).job();
+        assertTrue(job.outputHeight() > job.outputWidth(), job.toString());
+        assertTrue(job.outputWidth() <= 180, job.toString());
+    }
+
+    @Test
     void bitmapSubtitlesAreDroppedOutsideMkv() {
         MediaInfo src = TestMedia.withSubtitles(TestMedia.example720p(), "hdmv_pgs_subtitle");
         Plan mp4 = planner.convert(src, Container.MP4);

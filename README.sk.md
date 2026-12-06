@@ -65,9 +65,12 @@ treba byť prihlásený na GitHube).
 | --- | --- |
 | macOS, Intel (napr. MacBook Air 2017) | `Shrink-…-macos-intel.dmg` |
 | macOS, Apple Silicon (M1 a novšie) | `Shrink-…-macos-apple-silicon.dmg` |
+| Arch Linux, CachyOS, Manjaro, EndeavourOS… | `Shrink-…-linux-x86_64.pkg.tar.zst` |
 | Ubuntu, Debian, Linux Mint, Pop!_OS… | `Shrink-…-linux-amd64.deb` |
 | Fedora, openSUSE… | `Shrink-…-linux-x86_64.rpm` |
-| Akýkoľvek 64-bitový Linux | `Shrink-…-linux-x86_64.tar.gz` (rozbaľte a spustite `Shrink/bin/Shrink`) |
+| Akýkoľvek Linux bez inštalácie | `Shrink-…-linux-x86_64.AppImage` (jeden súbor: povoľte jeho spúšťanie a spustite ho) |
+| Akýkoľvek Linux ako priečinok | `Shrink-…-linux-x86_64.tar.gz` (rozbaľte a spustite `Shrink/bin/Shrink`) |
+| Linux na 64-bitovom ARM | `Shrink-…-linux-arm64.deb`, `Shrink-…-linux-aarch64.rpm`, `Shrink-…-linux-aarch64.AppImage` alebo `Shrink-…-linux-aarch64.tar.gz` |
 | Windows 10 a 11 (64-bitové) | `Shrink-…-windows-x64.msi` (inštalátor) alebo `Shrink-…-windows-x64.zip` (prenosná verzia: rozbaľte a spustite `Shrink.exe`) |
 | Android 10+ | `Shrink-…-android.apk` |
 
@@ -75,6 +78,9 @@ Všetko potrebné je súčasťou balíka: Shrink! má vlastné prostredie Java a
 vlastný FFmpeg, takže netreba nič ďalšie inštalovať a funguje aj bez
 internetu. Balíky pre Linux potrebujú distribúciu z roku 2019 alebo novšiu
 (glibc 2.29: Ubuntu 20.04, Debian 11, Fedora 30, Linux Mint 20 alebo novšie).
+Balíky pre Linux z každého zostavenia sa nainštalujú a vyskúšajú na CachyOS,
+Arch Linuxe, Fedore, openSUSE Tumbleweed, Debiane 12, Ubuntu 20.04 a Ubuntu
+24.04 (balíky pre ARM na Debiane a Fedore).
 
 ### macOS: prvé spustenie
 
@@ -106,11 +112,28 @@ anyway“). Prenosná verzia `.zip` sa vôbec neinštaluje.
 ### Linux
 
 ```sh
-sudo apt install ./Shrink-*-linux-amd64.deb     # Ubuntu, Debian, Mint
-sudo dnf install ./Shrink-*-linux-x86_64.rpm    # Fedora
+sudo pacman -U ./Shrink-*-linux-x86_64.pkg.tar.zst   # Arch, CachyOS, Manjaro, EndeavourOS
+sudo apt install ./Shrink-*-linux-amd64.deb          # Ubuntu, Debian, Mint
+sudo dnf install ./Shrink-*-linux-x86_64.rpm         # Fedora
+sudo zypper install --allow-unsigned-rpm ./Shrink-*-linux-x86_64.rpm   # openSUSE
 ```
 
 Shrink! sa potom objaví v ponuke aplikácií.
+
+**AppImage** netreba inštalovať a funguje na každej distribúcii: povoľte jeho
+spúšťanie ako programu (vo vlastnostiach súboru alebo príkazom `chmod +x`) a
+spustite ho. Ak sa nespustí, pretože chýba FUSE, pridajte za jeho názov
+`--appimage-extract-and-run`.
+
+```sh
+chmod +x Shrink-*-linux-x86_64.AppImage
+./Shrink-*-linux-x86_64.AppImage
+```
+
+Balíky pridajú aj príkaz `shrink`. **Niečo nefunguje?** Spustite v termináli
+`shrink --self-test` (alebo AppImage s `--self-test`). Overí, či Shrink! a jeho
+FFmpeg na vašom počítači fungujú, a vypíše, čo zlyhalo; jeho výstup prosím
+pripojte k hláseniu chyby.
 
 ### Android
 
@@ -136,7 +159,11 @@ neprepíše.
 
 **O odhadoch:** veľkosti sa počítajú pred kódovaním z rozlíšenia, snímkovej
 frekvencie, dĺžky a kodeku, takže sú to odhady, no zvyčajne presné.
-**Cieľová veľkosť** mieri o trochu nižšie, ako zadáte. Na počítači softvérový
+**Cieľová veľkosť** mieri o trochu nižšie, ako zadáte. Pri takom malom cieli,
+že by sa bežný obraz rozpadol na kocky, Shrink! zníži snímkovú frekvenciu (na
+12–15 snímok za sekundu) aj rozlíšenie (až na 144p) a zvuk uloží mono, aby sa
+video dalo pozerať. Ak je cieľ príliš malý aj na to, povie to a ukáže
+najmenšiu veľkosť, akú vie vytvoriť. Na počítači softvérový
 kodér prejde video dvakrát, aby veľkosť presne trafil; s hardvérovým kodérom
 si Shrink! namiesto toho nechá o niečo väčšiu rezervu. Ak kodér (zvyčajne
 hardvérový) aj tak prekročí odhad o viac ako 15 %, Shrink! video automaticky
@@ -165,7 +192,9 @@ Potrebujete **JDK 21**. Prvé zostavenie stiahne potrebné knižnice.
 ```sh
 ./gradlew :desktop:run                        # spustí aplikáciu pre počítač
 ./gradlew -Pshrink.android=false test         # spustí testy
-./gradlew :desktop:jpackage                   # balík pre tento systém (DMG, deb/rpm, …)
+./gradlew :desktop:jpackage                   # aplikácia pre tento systém (DMG, MSI, priečinok pre Linux)
+tools/make-linux-package.sh deb desktop/build/jpackage/out/Shrink shrink.deb   # potom na Linuxe: deb, rpm
+tools/make-appimage.sh desktop/build/jpackage/out/Shrink x86_64 Shrink.AppImage  # alebo arch; a AppImage
 ./gradlew :android:assembleRelease            # APK pre Android (treba Android SDK)
 ```
 

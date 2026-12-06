@@ -16,7 +16,7 @@ public final class AudioPipe implements AutoCloseable {
 
     AudioPipe(List<String> command) throws EngineException {
         try {
-            ProcessBuilder pb = new ProcessBuilder(command);
+            ProcessBuilder pb = FfmpegProcess.builder(command);
             pb.redirectError(ProcessBuilder.Redirect.DISCARD);
             process = pb.start();
         } catch (IOException e) {

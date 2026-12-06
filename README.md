@@ -64,16 +64,22 @@ published. The newest test builds are also attached to each run on the
 | --- | --- |
 | macOS, Intel (e.g. MacBook Air 2017) | `Shrink-…-macos-intel.dmg` |
 | macOS, Apple Silicon (M1 and newer) | `Shrink-…-macos-apple-silicon.dmg` |
+| Arch Linux, CachyOS, Manjaro, EndeavourOS… | `Shrink-…-linux-x86_64.pkg.tar.zst` |
 | Ubuntu, Debian, Linux Mint, Pop!_OS… | `Shrink-…-linux-amd64.deb` |
 | Fedora, openSUSE… | `Shrink-…-linux-x86_64.rpm` |
-| Any 64-bit Linux | `Shrink-…-linux-x86_64.tar.gz` (unpack, run `Shrink/bin/Shrink`) |
+| Any Linux, nothing to install | `Shrink-…-linux-x86_64.AppImage` (one file: allow it to run, then start it) |
+| Any Linux, as a folder | `Shrink-…-linux-x86_64.tar.gz` (unpack, run `Shrink/bin/Shrink`) |
+| Linux on 64-bit ARM | `Shrink-…-linux-arm64.deb`, `Shrink-…-linux-aarch64.rpm`, `Shrink-…-linux-aarch64.AppImage` or `Shrink-…-linux-aarch64.tar.gz` |
 | Windows 10 and 11 (64-bit) | `Shrink-…-windows-x64.msi` (installer) or `Shrink-…-windows-x64.zip` (portable: unpack, run `Shrink.exe`) |
 | Android 10+ | `Shrink-…-android.apk` |
 
 Everything is included: Shrink! brings its own Java runtime and its own FFmpeg,
 so there is nothing else to install, and it works offline. The Linux packages
 need a desktop distribution from 2019 or later (glibc 2.29: Ubuntu 20.04,
-Debian 11, Fedora 30, Linux Mint 20 or newer).
+Debian 11, Fedora 30, Linux Mint 20 or newer). The Linux packages of every
+build are installed and tried out on CachyOS, Arch Linux, Fedora, openSUSE
+Tumbleweed, Debian 12, Ubuntu 20.04 and Ubuntu 24.04 (the ARM ones on Debian
+and Fedora).
 
 ### macOS: the first start
 
@@ -101,11 +107,28 @@ portable `.zip` needs no installation at all.
 ### Linux
 
 ```sh
-sudo apt install ./Shrink-*-linux-amd64.deb     # Ubuntu, Debian, Mint
-sudo dnf install ./Shrink-*-linux-x86_64.rpm    # Fedora
+sudo pacman -U ./Shrink-*-linux-x86_64.pkg.tar.zst   # Arch, CachyOS, Manjaro, EndeavourOS
+sudo apt install ./Shrink-*-linux-amd64.deb          # Ubuntu, Debian, Mint
+sudo dnf install ./Shrink-*-linux-x86_64.rpm         # Fedora
+sudo zypper install --allow-unsigned-rpm ./Shrink-*-linux-x86_64.rpm   # openSUSE
 ```
 
 Shrink! then appears in your applications menu.
+
+The **AppImage** needs no installation and works on any distribution: allow it
+to run as a program (in the file's properties, or with `chmod +x`) and start it.
+If it does not start because FUSE is missing, add `--appimage-extract-and-run`
+after its name.
+
+```sh
+chmod +x Shrink-*-linux-x86_64.AppImage
+./Shrink-*-linux-x86_64.AppImage
+```
+
+The packages also add the command `shrink`. **Something not working?** Run
+`shrink --self-test` in a terminal (or the AppImage with `--self-test`). It
+checks that Shrink! and its FFmpeg work on your computer and says what went
+wrong; please add its output to bug reports.
 
 ### Android
 
@@ -130,7 +153,11 @@ with a suffix such as `-compressed`, and an existing file is never overwritten.
 
 **About the estimates:** sizes are calculated before encoding from the
 resolution, frame rate, length and codec, so they are estimates, but usually
-close. **Target size** aims slightly below the size you ask for. On the
+close. **Target size** aims slightly below the size you ask for. When the
+target is so small that a normal picture would break up into blocks, Shrink!
+lowers the frame rate (to 12–15 fps) and the resolution (down to 144p) and
+records the sound in mono, so the video stays watchable. If a target is too
+small even for that, it says so and shows the smallest size it can make. On the
 desktop, the software encoder makes two passes to hit it accurately; with a
 hardware encoder, Shrink! leaves a slightly bigger safety margin instead. If an
 encoder (usually a hardware one) still overshoots the estimate by more than
@@ -159,7 +186,9 @@ You need **JDK 21**. The first build downloads its dependencies.
 ```sh
 ./gradlew :desktop:run                        # start the desktop app
 ./gradlew -Pshrink.android=false test         # run the tests
-./gradlew :desktop:jpackage                   # build a package for this OS (DMG, deb/rpm, …)
+./gradlew :desktop:jpackage                   # build the app for this OS (DMG, MSI, Linux folder)
+tools/make-linux-package.sh deb desktop/build/jpackage/out/Shrink shrink.deb   # then, on Linux: deb, rpm
+tools/make-appimage.sh desktop/build/jpackage/out/Shrink x86_64 Shrink.AppImage  # or arch; and the AppImage
 ./gradlew :android:assembleRelease            # Android APK (needs the Android SDK)
 ```
 

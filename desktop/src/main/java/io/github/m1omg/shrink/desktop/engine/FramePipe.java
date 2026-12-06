@@ -21,7 +21,7 @@ public final class FramePipe implements AutoCloseable {
         this.width = width;
         this.height = height;
         try {
-            ProcessBuilder pb = new ProcessBuilder(command);
+            ProcessBuilder pb = FfmpegProcess.builder(command);
             pb.redirectError(ProcessBuilder.Redirect.DISCARD);
             process = pb.start();
         } catch (IOException e) {

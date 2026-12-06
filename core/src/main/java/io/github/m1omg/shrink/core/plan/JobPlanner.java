@@ -38,10 +38,15 @@ public final class JobPlanner {
     /** Hardware encoders work in one pass and miss the target by more. */
     static final double TARGET_SAFETY_HARDWARE = 0.06;
     /** Below this video bitrate even tiny videos fall apart. */
-    static final long MIN_VIDEO_BITRATE = 30_000;
-    static final long MIN_AUDIO_BITRATE = 32_000;
+    public static final long MIN_VIDEO_BITRATE = 30_000;
+    public static final long MIN_AUDIO_BITRATE = 32_000;
     /** Hardware encoders need roughly this many more bits for the same quality. */
     static final double HARDWARE_PENALTY = 1.2;
+
+    /** Below this total budget a target-size file gets one sound channel instead of two. */
+    static final double MONO_BELOW_BITRATE = 128_000;
+    /** Sizes below 240p, used only when a target size leaves very few bits for the picture. */
+    private static final int[] SMALL_SHORT_SIDES = {180, 144};
 
     private static final long[] AUDIO_BITRATES = {
         32_000, 48_000, 64_000, 80_000, 96_000, 112_000, 128_000, 160_000, 192_000, 224_000, 256_000, 320_000
@@ -129,15 +134,45 @@ public final class JobPlanner {
         if (preset == CompressionPreset.TARGET_SIZE) {
             long target = req.targetBytes() > 0 ? req.targetBytes() : suggestedTargetBytes(src);
             double safety = hardware ? TARGET_SAFETY_HARDWARE : TARGET_SAFETY;
-            double totalBps = budgetBitrate(target, container, srcFps, src.hasAudio(), duration, safety);
+            boolean withAudio = src.audio() != null && req.audio() != AudioChoice.NONE;
+            boolean pickFps = req.frameRate() == null;
+            boolean pickSize = req.shortSide() == null;
+            double totalBps = budgetBitrate(target, container, outFps, withAudio, duration, safety);
 
             audio = planAudio(src, container, preset, totalBps, req.audio(), req.audioBitrate());
             double audioBps = audioBitrateOf(src, audio);
             double videoBps = totalBps - audioBps;
 
-            long minAudio = audio.isNone() ? 0 : Math.min(MIN_AUDIO_BITRATE, Math.round(audioBps));
-            minimumBytes = sizeForBitrate(MIN_VIDEO_BITRATE + minAudio, container, srcFps, !audio.isNone(), duration,
-                    safety);
+            // Not enough bits for the original frame rate: halve it.
+            if (pickFps && srcFps > 30.5
+                    && videoBps < QualityModel.bitrateFor(srcW, srcH, srcFps, 0.05, codec)) {
+                outFps = reducedFrameRate(srcFps);
+            }
+            // Pick the largest resolution that still looks acceptable at this bitrate.
+            if (pickSize) {
+                dims = chooseResolution(srcW, srcH, outFps, videoBps, codec, hardware);
+            }
+            // So few bits that even this picture would smear and break up into blocks:
+            // fewer frames and, if needed, a smaller picture keep it clean instead.
+            double lowFps = pickFps ? Math.min(outFps, lowFrameRate(srcFps)) : outFps;
+            if (videoBps < neededBitrate(dims, outFps, QualityModel.BPP_SMOOTH, codec, hardware)) {
+                outFps = lowFps;
+                if (pickSize) {
+                    dims = chooseSmallResolution(dims, srcW, srcH, outFps, videoBps, codec, hardware);
+                }
+            }
+            // Fewer frames also leave less container bookkeeping, so more bits for the picture.
+            videoBps = budgetBitrate(target, container, outFps, withAudio, duration, safety) - audioBps;
+            if (videoBps < MIN_VIDEO_BITRATE && lowFps < outFps - 0.01) {
+                outFps = lowFps;
+                videoBps = budgetBitrate(target, container, outFps, withAudio, duration, safety) - audioBps;
+            }
+
+            // The smallest possible file uses exactly what this planner picks for the
+            // tiniest budget, so every target at or above it can really be made.
+            AudioOutput lowestAudio = planAudio(src, container, preset, 0, req.audio(), req.audioBitrate());
+            minimumBytes = roundUpForInput(sizeForBitrate(MIN_VIDEO_BITRATE + audioBitrateOf(src, lowestAudio),
+                    container, lowFps, withAudio, duration, safety));
             if (videoBps < MIN_VIDEO_BITRATE) {
                 feasible = false;
                 warnings.add(PlanWarning.TARGET_TOO_SMALL);
@@ -146,16 +181,6 @@ public final class JobPlanner {
             if (trim == null && target >= src.sizeBytes()) {
                 feasible = false;
                 warnings.add(PlanWarning.TARGET_NOT_SMALLER);
-            }
-
-            // Not enough bits for the original frame rate: halve it.
-            if (req.frameRate() == null && srcFps > 30.5
-                    && videoBps < QualityModel.bitrateFor(srcW, srcH, srcFps, 0.05, codec)) {
-                outFps = reducedFrameRate(srcFps);
-            }
-            // Pick the largest resolution that still looks acceptable at this bitrate.
-            if (req.shortSide() == null) {
-                dims = chooseResolution(srcW, srcH, outFps, videoBps, codec, hardware);
             }
             videoBitrate = Math.round(videoBps);
             rateControl = hardware ? RateControl.ONE_PASS : RateControl.TWO_PASS;
@@ -302,6 +327,16 @@ public final class JobPlanner {
         return (long) Math.ceil(bytes / (1.0 - safety));
     }
 
+    /**
+     * Rounds a size up to what the target size field and the size labels show
+     * (10 KB steps below 1 MB, then 0.1 MB, then 1 MB), so typing in the smallest
+     * possible size as shown is always accepted.
+     */
+    static long roundUpForInput(long bytes) {
+        long step = bytes < 1_000_000 ? 10_000 : bytes < 100_000_000 ? 100_000 : 1_000_000;
+        return (bytes + step - 1) / step * step;
+    }
+
     private static Dimensions chooseResolution(int srcW, int srcH, double fps, double videoBps, VideoCodec codec,
                                                boolean hardware) {
         int srcShort = Math.min(srcW, srcH);
@@ -324,6 +359,47 @@ public final class JobPlanner {
             }
         }
         return chosen;
+    }
+
+    /** Bitrate the picture needs for {@code bpp} quality (see {@link QualityModel}). */
+    private static double neededBitrate(Dimensions d, double fps, double bpp, VideoCodec codec, boolean hardware) {
+        return QualityModel.bitrateFor(d.width(), d.height(), fps, bpp, codec) * (hardware ? HARDWARE_PENALTY : 1.0);
+    }
+
+    /**
+     * For budgets too small for {@code current}: the largest of {@code current},
+     * 180p and 144p (never bigger than the source) that still looks clean at
+     * this bitrate, or the smallest of them.
+     */
+    private static Dimensions chooseSmallResolution(Dimensions current, int srcW, int srcH, double fps,
+                                                    double videoBps, VideoCodec codec, boolean hardware) {
+        Dimensions chosen = current;
+        if (videoBps >= neededBitrate(current, fps, QualityModel.BPP_SMOOTH, codec, hardware)) {
+            return chosen;
+        }
+        for (int s : SMALL_SHORT_SIDES) {
+            if (s >= chosen.shortSide()) {
+                continue;
+            }
+            chosen = Dimensions.scaleToShortSide(srcW, srcH, s);
+            if (videoBps >= neededBitrate(chosen, fps, QualityModel.BPP_SMOOTH, codec, hardware)) {
+                break;
+            }
+        }
+        return chosen;
+    }
+
+    /**
+     * The frame rate for very small files: halves the source rate while the result
+     * stays at 11.5 fps or more (60 → 15, 30 → 15, 25 → 12.5, 24 → 12). Rates
+     * that cannot be halved that far, such as 20 fps, stay as they are.
+     */
+    public static double lowFrameRate(double fps) {
+        double result = fps;
+        while (result > 15.5 && result / 2.0 >= 11.5) {
+            result /= 2.0;
+        }
+        return result;
     }
 
     /**
@@ -745,6 +821,15 @@ public final class JobPlanner {
                 }
                 break;
             case TARGET_SIZE:
+                if (totalBudget < MONO_BELOW_BITRATE && (requestedBitrate == null || requestedBitrate <= 0)) {
+                    // Very small files: one clear channel sounds better than two starved ones.
+                    stereoBitrate = MIN_AUDIO_BITRATE;
+                    if (channels > 1) {
+                        outChannels = 1;
+                        channels = 1;
+                    }
+                    break;
+                }
                 stereoBitrate = totalBudget < 200_000 ? 48_000 : totalBudget < 600_000 ? 64_000
                         : totalBudget < 1_500_000 ? 96_000 : 128_000;
                 if (channels > 2) {
