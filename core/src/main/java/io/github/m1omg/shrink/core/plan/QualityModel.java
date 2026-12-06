@@ -24,6 +24,12 @@ public final class QualityModel {
     public static final double BPP_ACCEPTABLE = 0.03;
     /** Below this quality a lower resolution looks better than a starved high one. */
     public static final double BPP_KEEP_RESOLUTION = 0.04;
+    /**
+     * Below this quality moving pictures smear and break up into blocks; a lower
+     * frame rate and size then look better. About what video sites use for their
+     * smallest (144p and 240p) versions.
+     */
+    public static final double BPP_SMOOTH = 0.025;
 
     private QualityModel() {
     }

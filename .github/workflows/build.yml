@@ -48,6 +48,8 @@ jobs:
             os: windows-2022
           - name: macOS Intel
             os: macos-15-intel
+          - name: Linux ARM64
+            os: ubuntu-22.04-arm
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
@@ -56,6 +58,14 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: gradle
+      - name: Install the system libraries the bundled FFmpeg uses
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          # Ubuntu 24.04 renamed libasound2 to libasound2t64.
+          asound=libasound2t64
+          apt-cache show "$asound" > /dev/null 2>&1 || asound=libasound2
+          sudo apt-get install -y -q "$asound" libpulse0 libxcb1 libxcb-shm0
       - name: Test (uses the FFmpeg bundled for this system)
         shell: bash
         run: ./gradlew --no-daemon -Pshrink.android=false :core:test :desktop:test
@@ -151,6 +161,9 @@ jobs:
           - name: Linux x86_64
             os: ubuntu-22.04
             platform: linux-x86_64
+          - name: Linux ARM64
+            os: ubuntu-22.04-arm
+            platform: linux-arm64
           - name: macOS Intel
             os: macos-15-intel
             platform: macosx-x86_64
@@ -171,7 +184,9 @@ jobs:
           cache: gradle
       - name: Install packaging tools
         if: runner.os == 'Linux'
-        run: sudo apt-get update -q && sudo apt-get install -y -q fakeroot rpm
+        # rpm for the rpm package, desktop-file-utils for the AppImage, Xvfb and
+        # x11-utils to check that the window opens.
+        run: sudo apt-get update -q && sudo apt-get install -y -q rpm desktop-file-utils xvfb x11-utils
       - name: Install WiX Toolset 3 (for the Windows installer)
         if: runner.os == 'Windows'
         continue-on-error: true
@@ -188,6 +203,26 @@ jobs:
       - name: Build packages
         shell: bash
         run: ./gradlew --no-daemon -Pshrink.android=false -Pshrink.platform=${{ matrix.platform }} :desktop:jpackage
+      - name: Build the Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          out=desktop/build/jpackage/out
+          tools/make-appimage.sh "$out/Shrink" "$(uname -m)" "$out/Shrink.AppImage"
+          tools/make-linux-package.sh deb "$out/Shrink" "$out/shrink.deb"
+          tools/make-linux-package.sh rpm "$out/Shrink" "$out/shrink.rpm"
+          # Arch Linux itself is only made for x86_64.
+          if [ "$(uname -m)" = x86_64 ]; then
+            tools/make-linux-package.sh arch "$out/Shrink" "$out/shrink.pkg.tar.zst"
+          fi
+      - name: Check that the Linux app works
+        if: runner.os == 'Linux'
+        run: |
+          out=desktop/build/jpackage/out
+          # Installing the deb also brings every system library the app uses.
+          sudo apt-get install -y -q "./$out/shrink.deb"
+          shrink --self-test
+          "$out/Shrink.AppImage" --appimage-extract-and-run --self-test
+          tools/check-linux-window.sh shrink
       - name: Check that the Mac app runs on macOS 12 Monterey
         if: runner.os == 'macOS'
         shell: bash
@@ -201,10 +236,15 @@ jobs:
           tag="${GITHUB_REF_NAME//\//-}"
           case "${{ matrix.platform }}" in
             linux-*)
-              dpkg-deb -f *.deb Depends
-              cp *.deb "../../../../dist/Shrink-$tag-linux-amd64.deb"
-              cp *.rpm "../../../../dist/Shrink-$tag-linux-x86_64.rpm"
-              tar -czf "../../../../dist/Shrink-$tag-linux-x86_64.tar.gz" Shrink
+              # Debian calls the architectures amd64 and arm64, everybody else x86_64 and aarch64.
+              if [ "${{ matrix.platform }}" = linux-arm64 ]; then deb=arm64; cpu=aarch64; else deb=amd64; cpu=x86_64; fi
+              cp shrink.deb "../../../../dist/Shrink-$tag-linux-$deb.deb"
+              cp shrink.rpm "../../../../dist/Shrink-$tag-linux-$cpu.rpm"
+              tar -czf "../../../../dist/Shrink-$tag-linux-$cpu.tar.gz" Shrink
+              cp Shrink.AppImage "../../../../dist/Shrink-$tag-linux-$cpu.AppImage"
+              if [ -e shrink.pkg.tar.zst ]; then
+                cp shrink.pkg.tar.zst "../../../../dist/Shrink-$tag-linux-$cpu.pkg.tar.zst"
+              fi
               ;;
             macosx-x86_64)
               cp *.dmg "../../../../dist/Shrink-$tag-macos-intel.dmg"
@@ -225,10 +265,75 @@ jobs:
           name: desktop-${{ matrix.platform }}
           path: dist/*
 
+  linux-packages:
+    name: Linux package on ${{ matrix.name }}
+    needs: desktop
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: CachyOS
+            image: cachyos/cachyos:latest
+            install: >-
+              pacman -Syu --noconfirm &&
+              pacman -U --noconfirm dist/*.pkg.tar.zst &&
+              pacman -S --noconfirm --needed xorg-server-xvfb xorg-xwininfo
+          - name: Arch Linux
+            image: archlinux:latest
+            install: >-
+              pacman -Syu --noconfirm &&
+              pacman -U --noconfirm dist/*.pkg.tar.zst &&
+              pacman -S --noconfirm --needed xorg-server-xvfb xorg-xwininfo
+          - name: Fedora
+            image: fedora:latest
+            install: dnf install -y dist/*.rpm xorg-x11-server-Xvfb xwininfo dejavu-sans-fonts
+          - name: openSUSE Tumbleweed
+            image: opensuse/tumbleweed:latest
+            install: >-
+              zypper --non-interactive install --allow-unsigned-rpm dist/*.rpm
+              xorg-x11-server-Xvfb xwininfo dejavu-fonts
+          - name: Debian 12
+            image: debian:12
+            install: apt-get update -q && apt-get install -y -q ./dist/*.deb xvfb x11-utils fonts-dejavu-core
+          - name: Ubuntu 24.04
+            image: ubuntu:24.04
+            install: apt-get update -q && apt-get install -y -q ./dist/*.deb xvfb x11-utils fonts-dejavu-core
+          - name: Ubuntu 20.04
+            image: ubuntu:20.04
+            install: apt-get update -q && apt-get install -y -q ./dist/*.deb xvfb x11-utils fonts-dejavu-core
+          - name: Debian 12 ARM64
+            runner: ubuntu-22.04-arm
+            platform: linux-arm64
+            image: debian:12
+            install: apt-get update -q && apt-get install -y -q ./dist/*.deb xvfb x11-utils fonts-dejavu-core
+          - name: Fedora ARM64
+            runner: ubuntu-22.04-arm
+            platform: linux-arm64
+            image: fedora:latest
+            install: dnf install -y dist/*.rpm xorg-x11-server-Xvfb xwininfo dejavu-sans-fonts
+    runs-on: ${{ matrix.runner || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: desktop-${{ matrix.platform || 'linux-x86_64' }}
+          path: dist
+      - name: Install the package, then test it and the AppImage
+        env:
+          IMAGE: ${{ matrix.image }}
+          INSTALL: ${{ matrix.install }}
+        run: |
+          chmod +x dist/*.AppImage
+          docker run --rm -v "$PWD:/work" -w /work -e INSTALL -e DEBIAN_FRONTEND=noninteractive "$IMAGE" \
+            sh -euxc 'eval "$INSTALL"
+              shrink --self-test
+              tools/check-linux-window.sh shrink
+              dist/*.AppImage --appimage-extract-and-run --self-test'
+
   release:
     name: GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [android, desktop, test-desktop]
+    needs: [android, desktop, test-desktop, linux-packages]
     runs-on: ubuntu-latest
     permissions:
       contents: write

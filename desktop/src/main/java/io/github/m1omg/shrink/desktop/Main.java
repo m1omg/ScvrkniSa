@@ -25,6 +25,15 @@ public final class Main {
     }
 
     public static void main(String[] args) {
+        if (args.length == 1 && (args[0].equals("--version") || args[0].equals("--self-test"))) {
+            // Command-line checks for packages and bug reports; no window.
+            System.setProperty("java.awt.headless", "true");
+            if (args[0].equals("--version")) {
+                System.out.println(AppInfo.NAME + " " + AppInfo.version());
+                return;
+            }
+            System.exit(SelfTest.run(System.out));
+        }
         // These must be set before any AWT class is used.
         System.setProperty("apple.laf.useScreenMenuBar", "true");
         System.setProperty("apple.awt.application.name", AppInfo.NAME);

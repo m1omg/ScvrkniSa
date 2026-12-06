@@ -52,7 +52,12 @@ class EngineIntegrationTest {
 
     @BeforeAll
     static void setUp() throws Exception {
-        FfmpegTools tools = FfmpegLocator.locate(Settings.FfmpegMode.AUTO, "", dir.resolve("cache"));
+        FfmpegTools tools;
+        try {
+            tools = FfmpegLocator.locate(Settings.FfmpegMode.AUTO, "", dir.resolve("cache"));
+        } catch (EngineException e) {
+            throw new AssertionError(e.getMessage() + ":\n" + e.details(), e);
+        }
         engine = new Engine(tools);
         clip720 = dir.resolve("clip720.mp4");
         ffmpeg("-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30", "-f", "lavfi",
@@ -118,6 +123,27 @@ class EngineIntegrationTest {
         Engine.Result result = run(plan, "target.mp4");
         assertTrue(result.sizeBytes() <= target * 1.02, "size " + result.sizeBytes());
         assertTrue(result.sizeBytes() >= target * 0.8, "size " + result.sizeBytes());
+    }
+
+    /**
+     * The smallest size the app offers must really come out that small, as a
+     * clean small picture (144p, 15 fps, mono sound) rather than a smeared one.
+     */
+    @Test
+    void theSmallestOfferedSizeFits() throws Exception {
+        MediaInfo src = engine.probe(clip720);
+        Plan tooSmall = PLANNER.compress(src, CompressionRequest.targetSize(10_000));
+        assertFalse(tooSmall.feasible());
+        long target = tooSmall.minimumBytes();
+        Plan plan = PLANNER.compress(src, CompressionRequest.targetSize(target));
+        assertTrue(plan.feasible(), plan.warnings().toString());
+        Engine.Result result = run(plan, "smallest.mp4");
+        assertTrue(result.sizeBytes() <= target, "size " + result.sizeBytes() + " for " + target);
+        MediaInfo out = engine.probe(result.output());
+        assertEquals(144, Math.min(out.video().width(), out.video().height()));
+        assertEquals(15.0, out.video().frameRate(), 0.01);
+        assertEquals(1, out.audio().channels());
+        assertEquals(6.0, out.durationSeconds(), 0.2);
     }
 
     @Test
@@ -188,8 +214,9 @@ class EngineIntegrationTest {
 
     /** Mean and peak level in dB from half a second on, measured by ffmpeg's volumedetect filter. */
     private static double[] loudness(Path file) throws Exception {
-        Process p = new ProcessBuilder(engine.tools().ffmpeg().toString(), "-hide_banner", "-nostats", "-ss", "0.5",
-                "-i", file.toString(), "-af", "volumedetect", "-f", "null", "-").redirectErrorStream(true).start();
+        Process p = FfmpegProcess.builder(List.of(engine.tools().ffmpeg().toString(), "-hide_banner", "-nostats",
+                "-ss", "0.5", "-i", file.toString(), "-af", "volumedetect", "-f", "null", "-"))
+                .redirectErrorStream(true).start();
         String log = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
         assertEquals(0, p.waitFor(), log);
         java.util.regex.Matcher mean = java.util.regex.Pattern.compile("mean_volume: (-?[0-9.]+) dB").matcher(log);

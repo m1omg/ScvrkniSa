@@ -22,6 +22,11 @@
   are generated from them. No ASCII apostrophes there (MessageFormat).
 - Animations and playback are driven by elapsed time, never by counting
   frames, so they run the same on any display refresh rate.
+- Linux packages: jpackage only makes the app folder; `tools/make-linux-package.sh`
+  (deb, rpm, Arch) and `tools/make-appimage.sh` package it, with no install
+  scripts. CI installs each package on several distributions (CachyOS, Arch,
+  Fedora, openSUSE, Debian, Ubuntu) and runs `shrink --self-test` and
+  `tools/check-linux-window.sh`.
 - Keep the bundled FFmpeg at `7.1-1.5.11` (`gradle/libs.versions.toml`):
   newer bytedeco builds don't run on macOS 12 Monterey, which must stay
   supported, as must Windows 10. CI checks the Mac part with

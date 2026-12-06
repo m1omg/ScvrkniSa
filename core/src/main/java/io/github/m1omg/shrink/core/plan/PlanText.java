@@ -62,7 +62,11 @@ public final class PlanText {
         } else if (a.isCopy()) {
             parts.add(I18n.tr("summary.audioCopy"));
         } else {
-            parts.add(a.codec().displayName() + " " + f.bitrate(a.bitrate()));
+            String sound = a.codec().displayName() + " " + f.bitrate(a.bitrate());
+            if (a.channels() == 1 && job.source().audio().channels() > 1) {
+                sound += " " + I18n.tr("summary.mono");
+            }
+            parts.add(sound);
         }
         if (job.changesVolume() && job.source().hasAudio() && !a.isNone()) {
             parts.add(I18n.tr("summary.volume", f.percent(Math.round(job.audioVolume() * 100))));

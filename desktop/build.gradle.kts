@@ -96,7 +96,8 @@ tasks.named<JavaExec>("run") {
 //
 // `./gradlew :desktop:jpackage` builds the app with its own Java runtime:
 //   macOS   -> build/jpackage/out/Shrink!-<version>.dmg
-//   Linux   -> .deb, .rpm (when the tools are installed) and a portable folder
+//   Linux   -> the app folder build/jpackage/out/Shrink; tools/make-linux-package.sh
+//              (deb, rpm, Arch) and tools/make-appimage.sh turn it into packages
 //   Windows -> an .msi installer (when WiX Toolset 3 is installed) and a portable folder
 
 val generateIcons by tasks.registering(JavaExec::class) {
@@ -166,23 +167,6 @@ fun jpackageArgs(type: String): List<String> {
         }
         else -> {
             args += listOf("--icon", File(icons, "shrink.png").absolutePath)
-            if (type != "app-image") {
-                args += listOf("--linux-package-name", "shrink",
-                    "--linux-app-category", "video",
-                    "--linux-menu-group", "AudioVideo;Video;",
-                    "--linux-shortcut",
-                    "--linux-deb-maintainer", "noreply@github.com",
-                    "--resource-dir", file("packaging/linux").absolutePath)
-                // The bundled FFmpeg sits inside a jar, where jpackage cannot see which
-                // system libraries it uses, so they are listed here. Every desktop
-                // distribution has them; this only matters on minimal systems.
-                args += listOf("--linux-package-deps", if (type == "deb") {
-                    "libasound2, libpulse0, libxcb1, libxcb-shm0, libstdc++6, libgcc-s1"
-                } else {
-                    "libasound.so.2()(64bit), libpulse.so.0()(64bit), libxcb.so.1()(64bit), " +
-                        "libxcb-shm.so.0()(64bit), libstdc++.so.6()(64bit)"
-                })
-            }
         }
     }
     if (type != "app-image") {
@@ -200,14 +184,13 @@ fun commandExists(name: String): Boolean =
 // its default folder (the WIX variable points there).
 fun wixAvailable(): Boolean = commandExists("candle.exe") || System.getenv("WIX") != null
 
+// The Linux packages are made from the app folder by tools/make-linux-package.sh:
+// jpackage's own deb and rpm run install scripts that fail on desktops without
+// menu folders (/etc/xdg/menus), as on minimal systems or with i3 or sway.
 val packageTypes: List<String> = when {
     os.isMacOsX -> listOf("dmg")
     os.isWindows -> if (wixAvailable()) listOf("app-image", "msi") else listOf("app-image")
-    else -> buildList {
-        add("app-image")
-        if (commandExists("dpkg-deb") && commandExists("fakeroot")) add("deb")
-        if (commandExists("rpmbuild")) add("rpm")
-    }
+    else -> listOf("app-image")
 }
 
 val cleanJpackage by tasks.registering(Delete::class) {

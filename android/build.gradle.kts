@@ -71,7 +71,10 @@ android {
         applicationId = "io.github.m1omg.shrink"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
+        // 1.2.3 becomes 10203, so every release installs over the one before.
+        val numbers = project.version.toString().substringBefore("-").split(".")
+            .map { it.toIntOrNull() ?: 0 } + listOf(0, 0, 0)
+        versionCode = numbers[0] * 10_000 + numbers[1] * 100 + numbers[2]
         versionName = project.version.toString()
         vectorDrawables.useSupportLibrary = true
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

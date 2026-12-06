@@ -110,6 +110,29 @@ public class ToolsTest {
         TestSupport.assertSize("close to the target of " + target + ": " + o, o.bytes < target * 1.25);
     }
 
+    /**
+     * A target so small that 30 fps stereo would smear: the result has a 144p
+     * picture, half the frames and one sound channel, and is a playable file.
+     */
+    @Test
+    public void tinyTargetSizeUsesASmallPictureFewerFramesAndMonoSound() throws Exception {
+        long target = 50_000;
+        Plan plan = planner().compress(source, CompressionRequest.targetSize(target));
+        Job job = plan.job();
+        assertEquals(job.toString(), 1, job.audio().channels());
+        assertEquals(job.toString(), 15.0, job.outputFrameRate(), 1e-9);
+        assertEquals(job.toString(), 144, Math.min(job.outputWidth(), job.outputHeight()));
+        TestSupport.Output o = run(plan);
+        assertDuration(o, SOURCE_SECONDS, 0.35);
+        assertEquals(o.toString(), "video/avc", o.videoMime);
+        assertEquals(o.toString(), 1, o.audioChannels);
+        assertEquals(o.toString(), 144, Math.min(o.width, o.height));
+        if (o.frameCount > 0) {
+            assertTrue(o.toString(), o.frameCount <= 50);
+        }
+        TestSupport.assertSize("close to the target of " + target + ": " + o, o.bytes < target * 1.25);
+    }
+
     @Test
     public void onlyTargetSizeStartsWithConstantBitrate() {
         Job target = planner().compress(source, CompressionRequest.targetSize(video.length() / 3)).job();

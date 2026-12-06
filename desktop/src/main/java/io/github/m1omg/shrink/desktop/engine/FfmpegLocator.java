@@ -248,7 +248,7 @@ public final class FfmpegLocator {
                 }
                 cmd.addAll(java.util.Arrays.asList("-pix_fmt", "nv12", "-f", "null", "-"));
                 try {
-                    Process p = new ProcessBuilder(cmd).redirectErrorStream(true)
+                    Process p = FfmpegProcess.builder(cmd).redirectErrorStream(true)
                             .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
                     if (p.waitFor(15, TimeUnit.SECONDS) && p.exitValue() == 0) {
                         working.add(name);
@@ -305,7 +305,7 @@ public final class FfmpegLocator {
         for (String a : args) {
             cmd.add(a);
         }
-        Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+        Process p = FfmpegProcess.builder(cmd).redirectErrorStream(true).start();
         List<String> lines = new ArrayList<>();
         try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
             String line;
@@ -323,7 +323,9 @@ public final class FfmpegLocator {
             throw new IOException("interrupted");
         }
         if (p.exitValue() != 0) {
-            throw new IOException("exit code " + p.exitValue());
+            // The last line usually says why, for example which system library is missing.
+            String last = lines.isEmpty() ? "" : ": " + lines.get(lines.size() - 1).trim();
+            throw new IOException("exit code " + p.exitValue() + last);
         }
         return lines;
     }
