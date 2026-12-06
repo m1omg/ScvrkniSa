@@ -60,7 +60,12 @@ jobs:
           cache: gradle
       - name: Install the system libraries the bundled FFmpeg uses
         if: runner.os == 'Linux'
-        run: sudo apt-get update -q && sudo apt-get install -y -q libasound2 libpulse0 libxcb1 libxcb-shm0
+        run: |
+          sudo apt-get update -q
+          # Ubuntu 24.04 renamed libasound2 to libasound2t64.
+          asound=libasound2t64
+          apt-cache show "$asound" > /dev/null 2>&1 || asound=libasound2
+          sudo apt-get install -y -q "$asound" libpulse0 libxcb1 libxcb-shm0
       - name: Test (uses the FFmpeg bundled for this system)
         shell: bash
         run: ./gradlew --no-daemon -Pshrink.android=false :core:test :desktop:test

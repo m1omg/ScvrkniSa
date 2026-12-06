@@ -59,7 +59,9 @@ stage() {
 # The system libraries Shrink! uses: the Java runtime needs X11, sound and
 # fontconfig (to find the fonts); the bundled FFmpeg needs sound (ALSA and
 # PulseAudio), xcb and the C++ library. Every desktop distribution has them.
-# xdg-utils opens results and links when Java cannot.
+# xdg-utils opens results and links when Java cannot. Debian 13 and Ubuntu 24.04
+# call the ALSA library libasound2t64; there, libasound2 is only a name that an
+# OSS emulation also provides, so the real one is named first.
 
 build_deb() {
     dir="$work/deb"
@@ -72,7 +74,7 @@ Version: $version
 Architecture: $debian_cpu
 Maintainer: m1omg <noreply@github.com>
 Installed-Size: $(du -sk "$dir" | cut -f1)
-Depends: libc6 (>= 2.29), libgcc-s1, libstdc++6, libasound2, libpulse0, libxcb1, libxcb-shm0, libx11-6, libxext6, libxi6, libxrender1, libxtst6, libfontconfig1, xdg-utils
+Depends: libc6 (>= 2.29), libgcc-s1, libstdc++6, libasound2t64 | libasound2, libpulse0, libxcb1, libxcb-shm0, libx11-6, libxext6, libxi6, libxrender1, libxtst6, libfontconfig1, xdg-utils
 Section: video
 Priority: optional
 Homepage: $url
@@ -147,14 +149,23 @@ package() {
     cp -a "\$startdir/root/." "\$pkgdir/"
 }
 EOF
+    # makepkg's fakeroot can fail quietly ("libfakeroot internal error"); then the
+    # files would belong to the user who built the package. The listing must show
+    # root as the owner and group of every file.
+    not_root='^[^ ]+ +[^ ]+ +root +root '
     if command -v makepkg > /dev/null 2>&1; then
         mkdir "$dir/out"
         (cd "$dir" && PKGDEST="$dir/out" PKGEXT=.pkg.tar.zst makepkg --nodeps --force)
+        if bsdtar -tvf "$dir"/out/*.pkg.tar.zst | grep -v -E "$not_root" >&2; then
+            echo "the files above are not owned by root" >&2
+            exit 1
+        fi
         mv "$dir"/out/*.pkg.tar.zst "$out"
     else
         # makepkg refuses to run as root, so the container builds as a new user
         # and hands the finished package back through standard output.
-        tar -C "$dir" -cf - . | docker run --rm -i "${ARCH_IMAGE:-archlinux:base-devel}" sh -c '
+        tar -C "$dir" -cf - . | docker run --rm -i -e not_root="$not_root" \
+            "${ARCH_IMAGE:-archlinux:base-devel}" sh -c '
             set -e
             useradd -m builder
             mkdir /build
@@ -162,7 +173,11 @@ EOF
             mkdir /build/out
             chown -R builder /build
             runuser -u builder -- sh -c "cd /build && PKGDEST=/build/out PKGEXT=.pkg.tar.zst makepkg --nodeps" >&2
-            cat /build/out/*.pkg.tar.zst' > "$out.part"
+            if bsdtar -tvf /build/out/*.pkg.tar.zst | grep -v -E "$not_root" >&2; then
+                echo "the files above are not owned by root" >&2
+                exit 1
+            fi
+            cat /build/out/*.pkg.tar.zst' > "$out.part" || { rm -f "$out.part"; exit 1; }
         mv "$out.part" "$out"
     fi
 }
