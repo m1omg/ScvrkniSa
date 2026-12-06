@@ -323,7 +323,9 @@ public final class FfmpegLocator {
             throw new IOException("interrupted");
         }
         if (p.exitValue() != 0) {
-            throw new IOException("exit code " + p.exitValue());
+            // The last line usually says why, for example which system library is missing.
+            String last = lines.isEmpty() ? "" : ": " + lines.get(lines.size() - 1).trim();
+            throw new IOException("exit code " + p.exitValue() + last);
         }
         return lines;
     }

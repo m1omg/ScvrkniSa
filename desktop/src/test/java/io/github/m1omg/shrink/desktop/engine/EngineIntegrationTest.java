@@ -52,7 +52,12 @@ class EngineIntegrationTest {
 
     @BeforeAll
     static void setUp() throws Exception {
-        FfmpegTools tools = FfmpegLocator.locate(Settings.FfmpegMode.AUTO, "", dir.resolve("cache"));
+        FfmpegTools tools;
+        try {
+            tools = FfmpegLocator.locate(Settings.FfmpegMode.AUTO, "", dir.resolve("cache"));
+        } catch (EngineException e) {
+            throw new AssertionError(e.getMessage() + ":\n" + e.details(), e);
+        }
         engine = new Engine(tools);
         clip720 = dir.resolve("clip720.mp4");
         ffmpeg("-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30", "-f", "lavfi",

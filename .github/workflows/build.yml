@@ -58,6 +58,9 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: gradle
+      - name: Install the system libraries the bundled FFmpeg uses
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q libasound2 libpulse0 libxcb1 libxcb-shm0
       - name: Test (uses the FFmpeg bundled for this system)
         shell: bash
         run: ./gradlew --no-daemon -Pshrink.android=false :core:test :desktop:test
@@ -210,9 +213,11 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           out=desktop/build/jpackage/out
-          "$out/Shrink/bin/Shrink" --self-test
+          # Installing the deb also brings every system library the app uses.
+          sudo apt-get install -y -q "./$out/shrink.deb"
+          shrink --self-test
           "$out/Shrink.AppImage" --appimage-extract-and-run --self-test
-          tools/check-linux-window.sh "$out/Shrink/bin/Shrink"
+          tools/check-linux-window.sh shrink
       - name: Check that the Mac app runs on macOS 12 Monterey
         if: runner.os == 'macOS'
         shell: bash
