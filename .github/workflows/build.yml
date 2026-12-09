@@ -108,7 +108,7 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
             export SHRINK_KEYSTORE="$RUNNER_TEMP/release.keystore"
           fi
-          .github/retry-on-429.sh ./gradlew --no-daemon -Pshrink.android=true :android:assembleRelease
+          .github/retry-on-download-error.sh ./gradlew --no-daemon -Pshrink.android=true :android:assembleRelease
       - name: Rename APK
         run: |
           mkdir -p dist
@@ -145,7 +145,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Build the app and its tests
-        run: .github/retry-on-429.sh ./gradlew --no-daemon -Pshrink.android=true :android:assembleDebug :android:assembleDebugAndroidTest
+        run: .github/retry-on-download-error.sh ./gradlew --no-daemon -Pshrink.android=true :android:assembleDebug :android:assembleDebugAndroidTest
       - name: Run the tests on an emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
