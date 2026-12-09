@@ -85,7 +85,17 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: gradle
+      # The Android jobs keep their own Gradle cache. The shared one is saved by
+      # whichever Linux job ends first, usually one without the Android build
+      # tools, so these jobs downloaded them from Maven Central on every build
+      # and Maven Central sometimes refused (HTTP 429, too many requests).
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/*.gradle.kts', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-
       - name: Build APK
         env:
           # Optional: without these secrets the APK is signed with the public debug key.
@@ -98,7 +108,7 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
             export SHRINK_KEYSTORE="$RUNNER_TEMP/release.keystore"
           fi
-          ./gradlew --no-daemon -Pshrink.android=true :android:assembleRelease
+          .github/retry-on-download-error.sh ./gradlew --no-daemon -Pshrink.android=true :android:assembleRelease
       - name: Rename APK
         run: |
           mkdir -p dist
@@ -118,14 +128,24 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: gradle
+      # The Android jobs keep their own Gradle cache. The shared one is saved by
+      # whichever Linux job ends first, usually one without the Android build
+      # tools, so these jobs downloaded them from Maven Central on every build
+      # and Maven Central sometimes refused (HTTP 429, too many requests).
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/*.gradle.kts', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Build the app and its tests
-        run: ./gradlew --no-daemon -Pshrink.android=true :android:assembleDebug :android:assembleDebugAndroidTest
+        run: .github/retry-on-download-error.sh ./gradlew --no-daemon -Pshrink.android=true :android:assembleDebug :android:assembleDebugAndroidTest
       - name: Run the tests on an emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
